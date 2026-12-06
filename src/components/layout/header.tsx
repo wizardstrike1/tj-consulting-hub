@@ -5,6 +5,7 @@ import Magnetic from '@/components/animations/magnetic';
 import Image from 'next/image';
 import { assetPath } from '@/lib/utils';
 import LoginButton from '@/components/auth/LoginButton';
+import SprintButton from '@/components/sprint/SprintButton';
 
 export default function Header() {
   const header = useRef(null);
@@ -38,6 +39,7 @@ export default function Header() {
         <Magnetic>
           <Link href={'/projects'}>Projects</Link>
         </Magnetic>
+        <SprintButton />
         <LoginButton />
       </div>
     </div>

@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { beginIonLogin, IDENTITY_EVENT, IonIdentity, LOGIN_NOTICE_EVENT, readIdentity, saveLoginNotice, signOut } from '@/lib/ion-auth';
+import { useState } from 'react';
+import { beginIonLogin, LOGIN_NOTICE_EVENT, saveLoginNotice, signOut } from '@/lib/ion-auth';
+import { useIonIdentity } from '@/lib/useIonIdentity';
 
 export default function LoginButton() {
-  const [identity, setIdentity] = useState<IonIdentity | null>(null);
+  const identity = useIonIdentity();
   const [busy, setBusy] = useState(false);
 
   async function login() {
@@ -17,24 +18,6 @@ export default function LoginButton() {
       setBusy(false);
     }
   }
-
-  useEffect(() => {
-    let timeout: ReturnType<typeof setTimeout>;
-    const update = () => {
-      clearTimeout(timeout);
-      const current = readIdentity();
-      setIdentity(current);
-      if (current) timeout = setTimeout(update, Math.max(0, current.expiresAt - Date.now()));
-    };
-    update();
-    window.addEventListener(IDENTITY_EVENT, update);
-    window.addEventListener('focus', update);
-    return () => {
-      clearTimeout(timeout);
-      window.removeEventListener(IDENTITY_EVENT, update);
-      window.removeEventListener('focus', update);
-    };
-  }, []);
 
   return identity ? (
     <div className="flex items-center gap-3">

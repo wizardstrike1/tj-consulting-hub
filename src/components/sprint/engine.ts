@@ -1,0 +1,331 @@
+// Falling-block 40-line sprint engine. Pure logic, no DOM: the modal feeds it
+// input events and a frame delta, then draws whatever state it exposes.
+
+export type PieceType = 'I' | 'O' | 'T' | 'S' | 'Z' | 'J' | 'L';
+export type Cell = PieceType | null;
+export type Rotation = 0 | 1 | 2 | 3;
+export type Status = 'countdown' | 'playing' | 'won' | 'lost';
+
+export const COLS = 10;
+export const ROWS = 40; // includes a hidden buffer above the visible field
+export const VISIBLE_ROWS = 20;
+export const FIELD_TOP = ROWS - VISIBLE_ROWS; // first visible row (y grows downward)
+export const SPAWN_Y = FIELD_TOP - 2;
+export const LINE_GOAL = 40;
+export const PREVIEWS = 5;
+export const COUNTDOWN_MS = 1500;
+
+const GRAVITY = 1.2; // cells per second
+const LOCK_DELAY = 500;
+const MAX_LOCK_RESETS = 15;
+
+export type Settings = {
+  das: number; // ms before auto-repeat starts
+  arr: number; // ms between auto-repeat moves (0 = instant)
+  sdf: number; // soft drop multiplier, Infinity = instant
+};
+
+const BASE: Record<PieceType, [number, number][]> = {
+  I: [[0, 1], [1, 1], [2, 1], [3, 1]],
+  O: [[1, 0], [2, 0], [1, 1], [2, 1]],
+  T: [[1, 0], [0, 1], [1, 1], [2, 1]],
+  S: [[1, 0], [2, 0], [0, 1], [1, 1]],
+  Z: [[0, 0], [1, 0], [1, 1], [2, 1]],
+  J: [[0, 0], [0, 1], [1, 1], [2, 1]],
+  L: [[2, 0], [0, 1], [1, 1], [2, 1]]
+};
+
+export const PIECES: PieceType[] = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
+
+// SHAPES[type][rotation] -> cell offsets inside the piece's bounding box.
+export const SHAPES = Object.fromEntries(PIECES.map((type) => {
+  const size = type === 'I' ? 4 : 3;
+  const states: [number, number][][] = [BASE[type]];
+  for (let r = 1; r < 4; r++) {
+    states.push(type === 'O' ? BASE.O
+      : states[r - 1].map(([x, y]) => [size - 1 - y, x] as [number, number]));
+  }
+  return [type, states];
+})) as Record<PieceType, [number, number][][]>;
+
+// SRS kick data, written y-up as published and flipped when applied.
+const KICKS_JLSTZ: Record<string, [number, number][]> = {
+  '01': [[0, 0], [-1, 0], [-1, 1], [0, -2], [-1, -2]],
+  '10': [[0, 0], [1, 0], [1, -1], [0, 2], [1, 2]],
+  '12': [[0, 0], [1, 0], [1, -1], [0, 2], [1, 2]],
+  '21': [[0, 0], [-1, 0], [-1, 1], [0, -2], [-1, -2]],
+  '23': [[0, 0], [1, 0], [1, 1], [0, -2], [1, -2]],
+  '32': [[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2]],
+  '30': [[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2]],
+  '03': [[0, 0], [1, 0], [1, 1], [0, -2], [1, -2]]
+};
+const KICKS_I: Record<string, [number, number][]> = {
+  '01': [[0, 0], [-2, 0], [1, 0], [-2, -1], [1, 2]],
+  '10': [[0, 0], [2, 0], [-1, 0], [2, 1], [-1, -2]],
+  '12': [[0, 0], [-1, 0], [2, 0], [-1, 2], [2, -1]],
+  '21': [[0, 0], [1, 0], [-2, 0], [1, -2], [-2, 1]],
+  '23': [[0, 0], [2, 0], [-1, 0], [2, 1], [-1, -2]],
+  '32': [[0, 0], [-2, 0], [1, 0], [-2, -1], [1, 2]],
+  '30': [[0, 0], [1, 0], [-2, 0], [1, -2], [-2, 1]],
+  '03': [[0, 0], [-1, 0], [2, 0], [-1, 2], [2, -1]]
+};
+const KICKS_180: Record<string, [number, number][]> = {
+  '02': [[0, 0], [0, 1], [1, 1], [-1, 1], [1, 0], [-1, 0]],
+  '20': [[0, 0], [0, -1], [-1, -1], [1, -1], [-1, 0], [1, 0]],
+  '13': [[0, 0], [1, 0], [1, 2], [1, 1], [0, 2], [0, 1]],
+  '31': [[0, 0], [-1, 0], [-1, 2], [-1, 1], [0, 2], [0, 1]]
+};
+
+export type Active = { type: PieceType; rot: Rotation; x: number; y: number };
+
+function shuffledBag(): PieceType[] {
+  const bag = [...PIECES];
+  for (let i = bag.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [bag[i], bag[j]] = [bag[j], bag[i]];
+  }
+  return bag;
+}
+
+export class SprintGame {
+  board: Cell[][] = Array.from({ length: ROWS }, () => Array<Cell>(COLS).fill(null));
+  queue: PieceType[] = [];
+  active: Active | null = null;
+  hold: PieceType | null = null;
+  holdUsed = false;
+  status: Status = 'countdown';
+  countdown = COUNTDOWN_MS;
+  elapsed = 0;
+  lines = 0;
+  pieces = 0;
+  inputs = 0;
+
+  private held = { left: false, right: false, soft: false };
+  private dir: -1 | 0 | 1 = 0;
+  private dasTimer = 0;
+  private arrTimer = 0;
+  private gravityAcc = 0;
+  private lockTimer = 0;
+  private lockResets = 0;
+  private lowestY = 0;
+
+  constructor(public settings: Settings) {
+    this.fillQueue();
+  }
+
+  get previews() { return this.queue.slice(0, PREVIEWS); }
+  get finished() { return this.status === 'won' || this.status === 'lost'; }
+
+  private fillQueue() {
+    while (this.queue.length <= PREVIEWS + 1) this.queue.push(...shuffledBag());
+  }
+
+  cells(piece: Active) {
+    return SHAPES[piece.type][piece.rot].map(([cx, cy]) => [piece.x + cx, piece.y + cy]);
+  }
+
+  fits(piece: Active) {
+    return this.cells(piece).every(([x, y]) =>
+      x >= 0 && x < COLS && y >= 0 && y < ROWS && !this.board[y][x]);
+  }
+
+  ghostY() {
+    if (!this.active) return 0;
+    let y = this.active.y;
+    while (this.fits({ ...this.active, y: y + 1 })) y++;
+    return y;
+  }
+
+  private grounded() {
+    return !!this.active && !this.fits({ ...this.active, y: this.active.y + 1 });
+  }
+
+  private spawn(type: PieceType) {
+    const piece: Active = { type, rot: 0, x: 3, y: SPAWN_Y };
+    if (!this.fits(piece)) {
+      piece.y -= 1;
+      if (!this.fits(piece)) { this.active = piece; this.end('lost'); return; }
+    }
+    this.active = piece;
+    this.gravityAcc = 0;
+    this.lockTimer = 0;
+    this.lockResets = 0;
+    this.lowestY = piece.y;
+  }
+
+  private next() {
+    const type = this.queue.shift()!;
+    this.fillQueue();
+    this.spawn(type);
+  }
+
+  private end(status: 'won' | 'lost') {
+    this.status = status;
+    this.held = { left: false, right: false, soft: false };
+    this.dir = 0;
+  }
+
+  // Successful moves/rotations on the ground buy more lock time, up to a cap.
+  private afterShift() {
+    if (!this.active) return;
+    if (this.active.y > this.lowestY) {
+      this.lowestY = this.active.y;
+      this.lockResets = 0;
+    }
+    if (this.grounded() && this.lockResets < MAX_LOCK_RESETS) {
+      this.lockTimer = 0;
+      this.lockResets++;
+    }
+  }
+
+  private shift(dx: number) {
+    if (!this.active || this.status !== 'playing') return false;
+    const moved = { ...this.active, x: this.active.x + dx };
+    if (!this.fits(moved)) return false;
+    this.active = moved;
+    this.afterShift();
+    return true;
+  }
+
+  rotate(turn: 1 | 2 | 3) {
+    if (this.status !== 'playing' || !this.active) return;
+    this.inputs++;
+    const from = this.active.rot;
+    const to = ((from + turn) % 4) as Rotation;
+    const key = `${from}${to}`;
+    const table = turn === 2 ? KICKS_180 : this.active.type === 'I' ? KICKS_I : KICKS_JLSTZ;
+    const kicks = this.active.type === 'O' ? [[0, 0]] : table[key];
+    for (const [kx, ky] of kicks) {
+      const rotated = { ...this.active, rot: to, x: this.active.x + kx, y: this.active.y - ky };
+      if (this.fits(rotated)) {
+        this.active = rotated;
+        this.afterShift();
+        return;
+      }
+    }
+  }
+
+  press(action: 'left' | 'right' | 'soft') {
+    if (this.finished) return;
+    this.held[action] = true;
+    if (action === 'soft') return;
+    this.inputs++;
+    this.dir = action === 'left' ? -1 : 1;
+    this.dasTimer = 0;
+    this.arrTimer = 0;
+    this.shift(this.dir);
+  }
+
+  release(action: 'left' | 'right' | 'soft') {
+    this.held[action] = false;
+    if (action === 'soft') return;
+    const other = action === 'left' ? 'right' : 'left';
+    if ((action === 'left' && this.dir === -1) || (action === 'right' && this.dir === 1)) {
+      if (this.held[other]) {
+        this.dir = other === 'left' ? -1 : 1;
+        this.dasTimer = 0;
+        this.arrTimer = 0;
+        this.shift(this.dir);
+      } else {
+        this.dir = 0;
+      }
+    }
+  }
+
+  releaseAll() {
+    this.held = { left: false, right: false, soft: false };
+    this.dir = 0;
+  }
+
+  hardDrop() {
+    if (this.status !== 'playing' || !this.active) return;
+    this.inputs++;
+    this.active = { ...this.active, y: this.ghostY() };
+    this.lock();
+  }
+
+  holdPiece() {
+    if (this.status !== 'playing' || !this.active || this.holdUsed) return;
+    this.inputs++;
+    const current = this.active.type;
+    if (this.hold) this.spawn(this.hold);
+    else this.next();
+    this.hold = current;
+    this.holdUsed = true;
+  }
+
+  private lock() {
+    if (!this.active) return;
+    const cells = this.cells(this.active);
+    for (const [x, y] of cells) this.board[y][x] = this.active.type;
+    this.pieces++;
+    this.holdUsed = false;
+    const lockedOut = cells.every(([, y]) => y < FIELD_TOP);
+    const kept = this.board.filter((row) => row.some((cell) => !cell));
+    const cleared = ROWS - kept.length;
+    if (cleared) {
+      this.board = [...Array.from({ length: cleared }, () => Array<Cell>(COLS).fill(null)), ...kept];
+      this.lines += cleared;
+    }
+    this.active = null;
+    if (this.lines >= LINE_GOAL) { this.lines = LINE_GOAL; this.end('won'); return; }
+    if (lockedOut && !cleared) { this.end('lost'); return; }
+    this.next();
+  }
+
+  // Advance the simulation by dt milliseconds.
+  update(dt: number) {
+    if (this.finished) return;
+    if (this.status === 'countdown') {
+      this.countdown -= dt;
+      if (this.countdown > 0) return;
+      this.status = 'playing';
+      this.next();
+      dt = 0;
+    }
+    this.elapsed += dt;
+    if (!this.active) return;
+
+    // Horizontal auto-repeat (DAS charge, then ARR).
+    if (this.dir) {
+      this.dasTimer += dt;
+      if (this.dasTimer >= this.settings.das) {
+        if (this.settings.arr <= 0) {
+          while (this.shift(this.dir)) { /* slide to the wall */ }
+        } else {
+          this.arrTimer += dt;
+          while (this.arrTimer >= this.settings.arr) {
+            this.arrTimer -= this.settings.arr;
+            if (!this.shift(this.dir)) { this.arrTimer = 0; break; }
+          }
+        }
+      }
+    }
+
+    // Gravity and soft drop.
+    if (this.held.soft && !Number.isFinite(this.settings.sdf)) {
+      const y = this.ghostY();
+      if (y > this.lowestY) { this.lowestY = y; this.lockResets = 0; }
+      this.active = { ...this.active, y };
+      this.gravityAcc = 0;
+    } else {
+      const rate = GRAVITY * (this.held.soft ? this.settings.sdf : 1);
+      this.gravityAcc += (dt / 1000) * rate;
+      while (this.gravityAcc >= 1) {
+        if (this.grounded()) { this.gravityAcc = 0; break; }
+        this.gravityAcc -= 1;
+        this.active = { ...this.active, y: this.active.y + 1 };
+        if (this.active.y > this.lowestY) { this.lowestY = this.active.y; this.lockResets = 0; }
+      }
+    }
+
+    // Lock delay.
+    if (this.grounded()) {
+      this.lockTimer += dt;
+      if (this.lockTimer >= LOCK_DELAY ||
+          (this.lockResets >= MAX_LOCK_RESETS && this.lockTimer > 0)) this.lock();
+    } else {
+      this.lockTimer = 0;
+    }
+  }
+}
