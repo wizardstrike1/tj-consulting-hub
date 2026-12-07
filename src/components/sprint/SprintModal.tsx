@@ -116,7 +116,6 @@ function draw(ctx: CanvasRenderingContext2D, game: SprintGame, settings: SprintS
   ctx.stroke();
 
   // Hold
-  label(ctx, 'HOLD', SIDE, BOARD_Y + 12, 'right');
   ctx.fillStyle = '#16161b';
   ctx.fillRect(0, BOARD_Y + 22, SIDE, 3 * CELL);
   if (game.hold) {
@@ -127,31 +126,17 @@ function draw(ctx: CanvasRenderingContext2D, game: SprintGame, settings: SprintS
   // Next queue
   const nextX = BOARD_X + BOARD_W + GAP;
   const slot = CELL * 2.4;
-  label(ctx, 'NEXT', nextX, BOARD_Y + 12, 'left');
   ctx.fillStyle = '#16161b';
   ctx.fillRect(nextX, BOARD_Y + 22, SIDE, slot * game.previews.length + CELL * 0.4);
   game.previews.forEach((type, i) => {
     miniPiece(ctx, type, nextX + SIDE / 2, BOARD_Y + 22 + CELL * 0.2 + slot * (i + 0.5), CELL * 0.75, COLORS[type]);
   });
 
-  // Stats
-  const seconds = game.elapsed / 1000;
-  const stats: [string, string][] = [
-    ['LINES', `${game.lines}/${LINE_GOAL}`],
-    ['PIECES', String(game.pieces)],
-    ['PPS', seconds > 0 ? (game.pieces / seconds).toFixed(2) : '0.00'],
-    ['BEST', best ? formatTime(best) : '—'],
-    ['TIME', formatTime(game.elapsed)]
-  ];
-  let statY = BOARD_Y + BOARD_H - 4 - (stats.length - 1) * 54;
-  for (const [name, value] of stats) {
-    label(ctx, name, SIDE, statY - 26, 'right');
-    ctx.font = `${name === 'TIME' ? 700 : 600} ${name === 'TIME' ? 24 : 20}px ${FONT}`;
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'right';
-    ctx.fillText(value, SIDE, statY);
-    statY += 54;
-  }
+  // Timer
+  ctx.font = `700 24px ${FONT}`;
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'right';
+  ctx.fillText(formatTime(game.elapsed), SIDE, BOARD_Y + BOARD_H - 4);
 
   // Overlays
   const cx = BOARD_X + BOARD_W / 2;
@@ -349,8 +334,7 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
         tabIndex={-1}
         className="flex max-w-full flex-col gap-4 rounded-2xl bg-[#0c0c0f] p-6 text-white shadow-2xl outline-none"
       >
-        <div className="flex items-center justify-between gap-6">
-          <h2 className="text-lg font-semibold tracking-tight">40 Line Sprint</h2>
+        <div className="flex items-center justify-end gap-6">
           <div className="flex items-center gap-6">
             {!showSettings && (
               <button type="button" className={linkButton} onClick={(e) => { setRunId((n) => n + 1); refocus(e); }}>
