@@ -20,6 +20,8 @@ const BOARD_W = COLS * CELL;
 const BOARD_H = VISIBLE_ROWS * CELL;
 const WIDTH = SIDE * 2 + GAP * 2 + BOARD_W;
 const HEIGHT = BOARD_Y + BOARD_H + 4;
+const MODAL_CHROME_HEIGHT = 200;
+const BOARD_WIDTH_RATIO = WIDTH / HEIGHT;
 const FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
 
 const COLORS: Record<PieceType, string> = {
@@ -238,7 +240,7 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!loaded || showSettings) return;
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d', { alpha: false, desynchronized: true });
+    const ctx = canvas?.getContext('2d', { alpha: false });
     if (!canvas || !ctx) return;
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     canvas.width = Math.round(WIDTH * dpr);
@@ -340,7 +342,7 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
   }, []);
 
   const canvasStyle: React.CSSProperties = {
-    width: `min(${WIDTH}px, calc(100vw - 80px))`,
+    width: `min(${WIDTH}px, calc(100vw - 80px), calc(${(BOARD_WIDTH_RATIO * 100).toFixed(2)}vh - ${(BOARD_WIDTH_RATIO * MODAL_CHROME_HEIGHT).toFixed(2)}px))`,
     aspectRatio: `${WIDTH} / ${HEIGHT}`
   };
   const settingsStyle: React.CSSProperties = {
