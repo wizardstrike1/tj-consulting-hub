@@ -4,7 +4,8 @@
 export type PieceType = 'I' | 'O' | 'T' | 'S' | 'Z' | 'J' | 'L';
 export type Cell = PieceType | null;
 export type Rotation = 0 | 1 | 2 | 3;
-export type Status = 'countdown' | 'playing' | 'won' | 'lost';
+export type GameMode = 'sprint' | 'blitz' | 'zen' | 'classic';
+export type Status = 'countdown' | 'playing' | 'won' | 'lost' | 'timeup';
 
 export const COLS = 10;
 export const ROWS = 40; // includes a hidden buffer above the visible field
@@ -12,6 +13,7 @@ export const VISIBLE_ROWS = 20;
 export const FIELD_TOP = ROWS - VISIBLE_ROWS; // first visible row (y grows downward)
 export const SPAWN_Y = FIELD_TOP - 2;
 export const LINE_GOAL = 40;
+export const BLITZ_DURATION_MS = 120_000;
 export const PREVIEWS = 5;
 export const COUNTDOWN_MS = 1500;
 
@@ -97,6 +99,7 @@ export class SprintGame {
   countdown = COUNTDOWN_MS;
   elapsed = 0;
   lines = 0;
+  score = 0;
   pieces = 0;
   inputs = 0;
 
@@ -109,12 +112,13 @@ export class SprintGame {
   private lockResets = 0;
   private lowestY = 0;
 
-  constructor(public settings: Settings) {
+  constructor(public settings: Settings, public mode: GameMode = 'sprint') {
     this.fillQueue();
   }
 
   get previews() { return this.queue.slice(0, PREVIEWS); }
-  get finished() { return this.status === 'won' || this.status === 'lost'; }
+  get finished() { return this.status === 'won' || this.status === 'lost' || this.status === 'timeup'; }
+  get level() { return Math.floor(this.lines / 10) + 1; }
 
   private fillQueue() {
     while (this.queue.length <= PREVIEWS + 1) this.queue.push(...shuffledBag());
@@ -159,7 +163,7 @@ export class SprintGame {
     this.spawn(type);
   }
 
-  private end(status: 'won' | 'lost') {
+  private end(status: 'won' | 'lost' | 'timeup') {
     this.status = status;
     this.held = { left: false, right: false, soft: false };
     this.dir = 0;
@@ -265,10 +269,11 @@ export class SprintGame {
     const cleared = ROWS - kept.length;
     if (cleared) {
       this.board = [...Array.from({ length: cleared }, () => Array<Cell>(COLS).fill(null)), ...kept];
+      this.score += [0, 40, 100, 300, 1200][Math.min(cleared, 4)] * this.level;
       this.lines += cleared;
     }
     this.active = null;
-    if (this.lines >= LINE_GOAL) { this.lines = LINE_GOAL; this.end('won'); return; }
+    if (this.mode === 'sprint' && this.lines >= LINE_GOAL) { this.lines = LINE_GOAL; this.end('won'); return; }
     if (lockedOut && !cleared) { this.end('lost'); return; }
     this.next();
   }
@@ -284,6 +289,11 @@ export class SprintGame {
       dt = 0;
     }
     this.elapsed += dt;
+    if (this.mode === 'blitz' && this.elapsed >= BLITZ_DURATION_MS) {
+      this.elapsed = BLITZ_DURATION_MS;
+      this.end('timeup');
+      return;
+    }
     if (!this.active) return;
 
     // Horizontal auto-repeat (DAS charge, then ARR).
@@ -309,7 +319,10 @@ export class SprintGame {
       this.active = { ...this.active, y };
       this.gravityAcc = 0;
     } else {
-      const rate = GRAVITY * (this.held.soft ? this.settings.sdf : 1);
+      const progression = this.mode === 'classic' || this.mode === 'blitz'
+        ? Math.min(20, Math.pow(1.3, this.level - 1))
+        : 1;
+      const rate = GRAVITY * progression * (this.held.soft ? this.settings.sdf : 1);
       this.gravityAcc += (dt / 1000) * rate;
       while (this.gravityAcc >= 1) {
         if (this.grounded()) { this.gravityAcc = 0; break; }
