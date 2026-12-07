@@ -64,7 +64,8 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
 }
 
 function draw(ctx: CanvasRenderingContext2D, game: SprintGame, settings: SprintSettings, best: number | null, newBest: boolean) {
-  ctx.clearRect(0, 0, WIDTH, HEIGHT);
+  ctx.fillStyle = '#0c0c0f';
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
   // Field
   ctx.fillStyle = '#16161b';
@@ -199,6 +200,11 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
     setSettings(loadSettings());
     setLoaded(true);
     dialogRef.current?.focus();
+    // Stop painting the animated site underneath while the game covers it.
+    const site = document.querySelector<HTMLElement>('.desktop-site');
+    const previous = site?.style.visibility ?? '';
+    if (site) site.style.visibility = 'hidden';
+    return () => { if (site) site.style.visibility = previous; };
   }, []);
 
   function update(next: SprintSettings) {
@@ -216,7 +222,7 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!loaded || showSettings) return;
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
+    const ctx = canvas?.getContext('2d', { alpha: false, desynchronized: true });
     if (!canvas || !ctx) return;
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     canvas.width = Math.round(WIDTH * dpr);
@@ -323,7 +329,7 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#050507] p-4"
       data-lenis-prevent
     >
       <div
