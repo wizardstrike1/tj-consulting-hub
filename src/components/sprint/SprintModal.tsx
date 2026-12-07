@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  COLS, FIELD_TOP, LINE_GOAL, PieceType, ROWS, SHAPES, SprintGame, VISIBLE_ROWS, COUNTDOWN_MS
+  BLITZ_DURATION_MS, COLS, FIELD_TOP, GameMode, LINE_GOAL, PieceType, ROWS, SHAPES, SprintGame, VISIBLE_ROWS, COUNTDOWN_MS
 } from './engine';
 import {
   Action, ACTIONS, actionFor, DEFAULT_SETTINGS, formatTime, keyLabel, loadBest,
@@ -63,7 +63,7 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.letterSpacing = '0px';
 }
 
-function draw(ctx: CanvasRenderingContext2D, game: SprintGame, settings: SprintSettings, best: number | null, newBest: boolean) {
+function draw(ctx: CanvasRenderingContext2D, game: SprintGame, settings: SprintSettings, mode: GameMode, best: number | null, newBest: boolean) {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
   // Field
@@ -135,22 +135,21 @@ function draw(ctx: CanvasRenderingContext2D, game: SprintGame, settings: SprintS
   });
 
   // Stats
-  const seconds = game.elapsed / 1000;
   const stats: [string, string][] = [
-    ['LINES', `${game.lines}/${LINE_GOAL}`],
-    ['PIECES', String(game.pieces)],
-    ['PPS', seconds > 0 ? (game.pieces / seconds).toFixed(2) : '0.00'],
-    ['BEST', best ? formatTime(best) : '—'],
-    ['TIME', formatTime(game.elapsed)]
+    ['LINES', mode === 'sprint' ? `${game.lines}/${LINE_GOAL}` : String(game.lines)],
+    ['SCORE', String(game.score)],
+    ['LEVEL', String(game.level)],
+    ['BEST', best ? (mode === 'sprint' ? formatTime(best) : String(best)) : '—'],
+    ['TIME', formatTime(mode === 'blitz' ? BLITZ_DURATION_MS - game.elapsed : game.elapsed)]
   ];
-  let statY = BOARD_Y + BOARD_H - 4 - (stats.length - 1) * 54;
+  let statY = BOARD_Y + BOARD_H - 4 - (stats.length - 1) * 50;
   for (const [name, value] of stats) {
     label(ctx, name, SIDE, statY - 26, 'right');
     ctx.font = `${name === 'TIME' ? 700 : 600} ${name === 'TIME' ? 24 : 20}px ${FONT}`;
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'right';
     ctx.fillText(value, SIDE, statY);
-    statY += 54;
+    statY += 50;
   }
 
   // Overlays
@@ -175,11 +174,22 @@ function draw(ctx: CanvasRenderingContext2D, game: SprintGame, settings: SprintS
       ctx.font = `600 15px ${FONT}`;
       ctx.fillStyle = newBest ? '#ffd23f' : 'rgba(255,255,255,0.7)';
       ctx.fillText(newBest ? 'New personal best!' : `Best ${best ? formatTime(best) : '—'}`, cx, cy + 32);
+    } else if (game.status === 'timeup') {
+      label(ctx, 'TIME UP', cx, cy - 56, 'center');
+      ctx.font = `800 40px ${FONT}`;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(String(game.score), cx, cy);
+      ctx.font = `600 15px ${FONT}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillText(`${game.lines} lines`, cx, cy + 32);
     } else {
       label(ctx, 'TOPPED OUT', cx, cy - 40, 'center');
-      ctx.font = `800 36px ${FONT}`;
+      ctx.font = `800 32px ${FONT}`;
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(`${game.lines}/${LINE_GOAL}`, cx, cy + 6);
+      ctx.fillText(String(game.score), cx, cy + 6);
+      ctx.font = `600 15px ${FONT}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillText(`${game.lines} lines`, cx, cy + 32);
     }
     ctx.font = `500 14px ${FONT}`;
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
@@ -192,6 +202,7 @@ type Listening = { action: Action; slot: 0 | 1 } | null;
 const linkButton = 'whitespace-nowrap text-sm font-semibold underline underline-offset-4 transition-opacity hover:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4';
 
 export default function SprintModal({ onClose }: { onClose: () => void }) {
+  const [mode, setMode] = useState<GameMode>('sprint');
   const [settings, setSettings] = useState<SprintSettings>(DEFAULT_SETTINGS);
   const [loaded, setLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -239,24 +250,25 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const s = settingsRef.current;
-    const game = new SprintGame({ das: s.das, arr: s.arr, sdf: s.sdf >= SDF_INSTANT ? Infinity : s.sdf });
+    const game = new SprintGame({ das: s.das, arr: s.arr, sdf: s.sdf >= SDF_INSTANT ? Infinity : s.sdf }, mode);
     gameRef.current = game;
-    let best = loadBest();
+    let best = loadBest(mode);
     let newBest = false;
     let recorded = false;
     let last = performance.now();
     let frame = requestAnimationFrame(function loop(now) {
       game.update(Math.min(now - last, 100));
       last = now;
-      if (game.status === 'won' && !recorded) {
+      if (game.finished && !recorded) {
         recorded = true;
-        if (best === null || game.elapsed < best) {
-          best = game.elapsed;
+        const value = mode === 'sprint' ? game.elapsed : game.score;
+        if (value > 0 && (best === null || (mode === 'sprint' ? value < best : value > best))) {
+          best = value;
           newBest = true;
-          saveBest(game.elapsed);
+          saveBest(mode, value);
         }
       }
-      draw(ctx, game, s, best, newBest);
+      draw(ctx, game, s, mode, best, newBest);
       frame = requestAnimationFrame(loop);
     });
     const release = () => game.releaseAll();
@@ -266,7 +278,7 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
       window.removeEventListener('blur', release);
       gameRef.current = null;
     };
-  }, [loaded, showSettings, runId]);
+  }, [loaded, showSettings, runId, mode]);
 
   // Keyboard: capture phase so the page behind never scrolls or reacts.
   useEffect(() => {
@@ -331,10 +343,21 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  const canvasStyle = {
-    height: `min(${HEIGHT}px, calc(100vh - 150px))`,
+  const canvasStyle: React.CSSProperties = {
+    width: `min(${WIDTH}px, calc(100vw - 80px))`,
     aspectRatio: `${WIDTH} / ${HEIGHT}`
   };
+  const settingsStyle: React.CSSProperties = {
+    height: `min(${HEIGHT}px, calc(100vh - 150px))`,
+    width: `${WIDTH}px`,
+    maxWidth: '100%'
+  };
+  const modeOptions: { id: GameMode; label: string }[] = [
+    { id: 'sprint', label: '40 Lines' },
+    { id: 'blitz', label: 'Blitz · 2 min' },
+    { id: 'zen', label: 'Zen' },
+    { id: 'classic', label: 'Original Tetris' }
+  ];
 
   return createPortal(
     <div
@@ -345,12 +368,14 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="40 line sprint"
+        aria-label="Blocks game"
         tabIndex={-1}
-        className="flex max-w-full flex-col gap-4 rounded-2xl bg-[#0c0c0f] p-6 text-white shadow-2xl outline-none"
+        className="flex max-h-[calc(100vh-2rem)] max-w-full flex-col gap-4 overflow-y-auto rounded-2xl bg-[#0c0c0f] p-6 text-white shadow-2xl outline-none"
       >
         <div className="flex items-center justify-between gap-6">
-          <h2 className="text-lg font-semibold tracking-tight">40 Line Sprint</h2>
+          <h2 className="text-lg font-semibold tracking-tight">
+            {modeOptions.find((option) => option.id === mode)?.label}
+          </h2>
           <div className="flex items-center gap-6">
             {!showSettings && (
               <button type="button" className={linkButton} onClick={(e) => { setRunId((n) => n + 1); refocus(e); }}>
@@ -374,12 +399,33 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
           <SettingsPanel
             settings={settings}
             listening={listening}
-            style={canvasStyle}
+            style={settingsStyle}
             onChange={update}
             onListen={setListening}
           />
         ) : (
-          <canvas ref={canvasRef} style={canvasStyle} className="block max-w-full" />
+          <>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Game mode">
+              {modeOptions.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={mode === id}
+                  onClick={(event) => {
+                    setMode(id);
+                    setRunId((n) => n + 1);
+                    refocus(event);
+                  }}
+                  className={`rounded-md border px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                    mode === id ? 'border-white bg-white text-black' : 'border-white/20 hover:border-white/60'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <canvas ref={canvasRef} style={canvasStyle} className="block max-w-full" />
+          </>
         )}
       </div>
     </div>,

@@ -1,3 +1,5 @@
+import type { GameMode } from './engine';
+
 export type Action =
   | 'left' | 'right' | 'soft' | 'hard'
   | 'cw' | 'ccw' | 'flip' | 'hold' | 'reset';
@@ -47,7 +49,12 @@ export const DEFAULT_SETTINGS: SprintSettings = {
 };
 
 const SETTINGS_KEY = 'tj-consulting:sprint-settings';
-const BEST_KEY = 'tj-consulting:sprint-best';
+const BEST_KEYS: Record<GameMode, string> = {
+  sprint: 'tj-consulting:sprint-best',
+  blitz: 'tj-consulting:blitz-best',
+  zen: 'tj-consulting:zen-best',
+  classic: 'tj-consulting:classic-best'
+};
 
 function clamp(value: unknown, min: number, max: number, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value)
@@ -84,15 +91,15 @@ export function saveSettings(settings: SprintSettings) {
   catch { /* Settings still apply for this visit. */ }
 }
 
-export function loadBest(): number | null {
+export function loadBest(mode: GameMode): number | null {
   try {
-    const best = Number(localStorage.getItem(BEST_KEY));
+    const best = Number(localStorage.getItem(BEST_KEYS[mode]));
     return Number.isFinite(best) && best > 0 ? best : null;
   } catch { return null; }
 }
 
-export function saveBest(ms: number) {
-  try { localStorage.setItem(BEST_KEY, String(Math.round(ms))); }
+export function saveBest(mode: GameMode, value: number) {
+  try { localStorage.setItem(BEST_KEYS[mode], String(Math.round(value))); }
   catch { /* Best time is a convenience only. */ }
 }
 
