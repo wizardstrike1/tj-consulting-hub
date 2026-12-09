@@ -3,10 +3,21 @@ import React, { useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { assetPath } from '@/lib/utils';
+import { usePathname } from 'next/navigation';
 import LoginButton from '@/components/auth/LoginButton';
 
 export default function Header() {
   const header = useRef(null);
+  const pathname = usePathname();
+
+  // The game page keeps only the login button.
+  if (pathname?.startsWith('/tetr')) {
+    return (
+      <header className="absolute right-0 top-0 z-30 p-4 text-sm font-semibold leading-6 text-white sm:text-base lg:p-8">
+        <LoginButton />
+      </header>
+    );
+  }
 
   return (
     <header

@@ -4,6 +4,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEq
 const DEFAULT_ORIGIN = 'https://tjconsulting.org';
 const TRANSACTION_TTL = 600;
 const SESSION_TTL = 3600;
+// Pages a login may return to. Anything else returns home.
+const RETURN_PATHS = new Set(['/', '/about/', '/projects/', '/tetr/']);
 type Payload = Record<string, unknown> & { expiresAt: number };
 type Config = { origin: string; clientId: string; clientSecret: string; secret: string; secure: boolean };
 export type Identity = { id: string; username: string; name: string; expiresAt: number };
@@ -97,7 +99,9 @@ export async function handleLogin(request: Request) {
   if (new URL(request.url).origin !== c.origin) return redirect(`${c.origin}/api/auth/login/`);
   const state = randomBytes(32).toString('base64url');
   const verifier = randomBytes(32).toString('base64url');
-  const transaction = seal({ state, verifier, expiresAt: Date.now() + TRANSACTION_TTL * 1000 }, 'oauth', c.secret);
+  const requested = new URL(request.url).searchParams.get('next') || '/';
+  const next = RETURN_PATHS.has(requested) ? requested : '/';
+  const transaction = seal({ state, verifier, next, expiresAt: Date.now() + TRANSACTION_TTL * 1000 }, 'oauth', c.secret);
   const url = new URL('https://ion.tjhsst.edu/oauth/authorize/');
   url.search = new URLSearchParams({
     client_id: c.clientId, redirect_uri: `${c.origin}/auth/callback/`,
@@ -166,7 +170,8 @@ export async function handleCallback(request: Request) {
     const maxAge = Math.max(1, Math.floor(Math.min(lifetime, SESSION_TTL)));
     const identity = { id, username, name, expiresAt: Date.now() + maxAge * 1000 };
     // Discard the OAuth tokens. The app needs only a short-lived identity cookie.
-    return redirect(`${c.origin}/`, [
+    const next = typeof transaction.next === 'string' && RETURN_PATHS.has(transaction.next) ? transaction.next : '/';
+    return redirect(`${c.origin}${next}`, [
       cookie('oauth', '', 0, c.secure), cookie('notice', '', 0, c.secure),
       cookie('session', seal(identity, 'session', c.secret), maxAge, c.secure)
     ]);
@@ -177,20 +182,33 @@ export async function handleCallback(request: Request) {
   }
 }
 
-export function handleSession(request: Request) {
-  const h = headers();
-  h.set('Content-Type', 'application/json');
-  h.set('Vary', 'Cookie');
-  let identity: Identity | null = null;
-  let notice: string | null = null;
+// The signed-in identity for a request, or null. Never throws.
+export function readIdentity(request: Request): Identity | null {
   try {
     const c = config();
     const session = unseal(readCookie(request, 'session', c.secure), 'session', c.secret);
     if (session && typeof session.id === 'string' && typeof session.username === 'string' && typeof session.name === 'string') {
-      identity = { id: session.id, username: session.username, name: session.name, expiresAt: session.expiresAt };
-    } else if (readCookie(request, 'session', c.secure)) {
-      h.append('Set-Cookie', cookie('session', '', 0, c.secure));
+      return { id: session.id, username: session.username, name: session.name, expiresAt: session.expiresAt };
     }
+  } catch { /* Not configured, or no valid session. */ }
+  return null;
+}
+
+// True when a state-changing request comes from this site's own pages.
+export function sameOrigin(request: Request) {
+  const origin = fallbackOrigin();
+  return request.headers.get('origin') === origin && new URL(request.url).origin === origin;
+}
+
+export function handleSession(request: Request) {
+  const h = headers();
+  h.set('Content-Type', 'application/json');
+  h.set('Vary', 'Cookie');
+  const identity = readIdentity(request);
+  let notice: string | null = null;
+  try {
+    const c = config();
+    if (!identity && readCookie(request, 'session', c.secure)) h.append('Set-Cookie', cookie('session', '', 0, c.secure));
   } catch { /* A public page still works before the server is configured. */ }
   const origin = fallbackOrigin(), secure = origin.startsWith('https:');
   const reason = readCookie(request, 'notice', secure);

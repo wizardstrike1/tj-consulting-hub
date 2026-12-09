@@ -80,6 +80,24 @@ const KICKS_180: Record<string, [number, number][]> = {
 
 export type Active = { type: PieceType; rot: Rotation; x: number; y: number };
 
+// One line-clear (or T-spin) event, used for on-screen callouts.
+export type ClearEvent = { label: string; detail: string; at: number; big: boolean };
+
+export type RunStats = {
+  holds: number;
+  clears: [number, number, number, number]; // singles, doubles, triples, quads
+  tspins: number;
+  tspinMinis: number;
+  allClears: number;
+  maxCombo: number;
+  maxB2B: number;
+};
+
+// T-piece corners in its 3x3 box, and which two face the flat side for each rotation.
+const T_CORNERS: [number, number][] = [[0, 0], [2, 0], [2, 2], [0, 2]];
+const T_FRONT: Record<Rotation, [number, number]> = { 0: [0, 1], 1: [1, 2], 2: [2, 3], 3: [3, 0] };
+const CLEAR_NAMES = ['', 'SINGLE', 'DOUBLE', 'TRIPLE', 'QUAD'];
+
 function shuffledBag(): PieceType[] {
   const bag = [...PIECES];
   for (let i = bag.length - 1; i > 0; i--) {
@@ -102,7 +120,13 @@ export class SprintGame {
   score = 0;
   pieces = 0;
   inputs = 0;
+  stats: RunStats = { holds: 0, clears: [0, 0, 0, 0], tspins: 0, tspinMinis: 0, allClears: 0, maxCombo: 0, maxB2B: 0 };
+  lastClear: ClearEvent | null = null;
+  combo = -1;
+  b2b = -1;
 
+  private lastRotate = false;
+  private lastKick = 0;
   private held = { left: false, right: false, soft: false };
   private dir: -1 | 0 | 1 = 0;
   private dasTimer = 0;
@@ -187,6 +211,7 @@ export class SprintGame {
     const moved = { ...this.active, x: this.active.x + dx };
     if (!this.fits(moved)) return false;
     this.active = moved;
+    this.lastRotate = false;
     this.afterShift();
     return true;
   }
@@ -199,10 +224,12 @@ export class SprintGame {
     const key = `${from}${to}`;
     const table = turn === 2 ? KICKS_180 : this.active.type === 'I' ? KICKS_I : KICKS_JLSTZ;
     const kicks = this.active.type === 'O' ? [[0, 0]] : table[key];
-    for (const [kx, ky] of kicks) {
+    for (const [index, [kx, ky]] of kicks.entries()) {
       const rotated = { ...this.active, rot: to, x: this.active.x + kx, y: this.active.y - ky };
       if (this.fits(rotated)) {
         this.active = rotated;
+        this.lastRotate = true;
+        this.lastKick = index;
         this.afterShift();
         return;
       }
@@ -244,7 +271,9 @@ export class SprintGame {
   hardDrop() {
     if (this.status !== 'playing' || !this.active) return;
     this.inputs++;
-    this.active = { ...this.active, y: this.ghostY() };
+    const y = this.ghostY();
+    if (y !== this.active.y) this.lastRotate = false;
+    this.active = { ...this.active, y };
     this.lock();
   }
 
@@ -252,6 +281,7 @@ export class SprintGame {
     if (this.status !== 'playing' || !this.active || this.holdUsed) return;
     this.inputs++;
     const current = this.active.type;
+    this.stats.holds++;
     if (this.hold) this.spawn(this.hold);
     else this.next();
     this.hold = current;
@@ -260,6 +290,7 @@ export class SprintGame {
 
   private lock() {
     if (!this.active) return;
+    const spin = this.tSpin();
     const cells = this.cells(this.active);
     for (const [x, y] of cells) this.board[y][x] = this.active.type;
     this.pieces++;
@@ -272,10 +303,48 @@ export class SprintGame {
       this.score += [0, 40, 100, 300, 1200][Math.min(cleared, 4)] * this.level;
       this.lines += cleared;
     }
+    this.record(cleared, spin);
     this.active = null;
     if (this.mode === 'sprint' && this.lines >= LINE_GOAL) { this.lines = LINE_GOAL; this.end('won'); return; }
     if (lockedOut && !cleared) { this.end('lost'); return; }
     this.next();
+  }
+
+  // Three of four corners around a T that last moved by rotating. "Full" when both
+  // front corners are filled or the final kick test was needed; otherwise a mini.
+  private tSpin(): 'full' | 'mini' | null {
+    const piece = this.active;
+    if (!piece || piece.type !== 'T' || !this.lastRotate) return null;
+    const filled = T_CORNERS.map(([cx, cy]) => {
+      const x = piece.x + cx, y = piece.y + cy;
+      return x < 0 || x >= COLS || y >= ROWS || (y >= 0 && !!this.board[y][x]);
+    });
+    if (filled.filter(Boolean).length < 3) return null;
+    const [a, b] = T_FRONT[piece.rot];
+    return (filled[a] && filled[b]) || this.lastKick === 4 ? 'full' : 'mini';
+  }
+
+  private record(cleared: number, spin: 'full' | 'mini' | null) {
+    if (spin === 'full') this.stats.tspins++;
+    if (spin === 'mini') this.stats.tspinMinis++;
+    if (!cleared) {
+      this.combo = -1;
+      if (spin) this.lastClear = { label: spin === 'mini' ? 'T-SPIN MINI' : 'T-SPIN', detail: '', at: this.elapsed, big: false };
+      return;
+    }
+    this.stats.clears[Math.min(cleared, 4) - 1]++;
+    this.combo++;
+    this.stats.maxCombo = Math.max(this.stats.maxCombo, this.combo);
+    const difficult = cleared >= 4 || !!spin;
+    this.b2b = difficult ? this.b2b + 1 : -1;
+    this.stats.maxB2B = Math.max(this.stats.maxB2B, this.b2b);
+    const allClear = this.board.every((row) => row.every((cell) => !cell));
+    if (allClear) this.stats.allClears++;
+    const name = CLEAR_NAMES[Math.min(cleared, 4)];
+    const label = allClear ? 'ALL CLEAR' : spin ? `T-SPIN ${spin === 'mini' ? 'MINI ' : ''}${name}` : name;
+    const detail = [this.b2b > 0 ? `B2B ×${this.b2b}` : '', this.combo > 0 ? `${this.combo} COMBO` : '']
+      .filter(Boolean).join('  ');
+    this.lastClear = { label, detail, at: this.elapsed, big: difficult || allClear };
   }
 
   // Advance the simulation by dt milliseconds.
@@ -316,6 +385,7 @@ export class SprintGame {
     if (this.held.soft && !Number.isFinite(this.settings.sdf)) {
       const y = this.ghostY();
       if (y > this.lowestY) { this.lowestY = y; this.lockResets = 0; }
+      if (y !== this.active.y) this.lastRotate = false;
       this.active = { ...this.active, y };
       this.gravityAcc = 0;
     } else {
@@ -328,6 +398,7 @@ export class SprintGame {
         if (this.grounded()) { this.gravityAcc = 0; break; }
         this.gravityAcc -= 1;
         this.active = { ...this.active, y: this.active.y + 1 };
+        this.lastRotate = false;
         if (this.active.y > this.lowestY) { this.lowestY = this.active.y; this.lockResets = 0; }
       }
     }

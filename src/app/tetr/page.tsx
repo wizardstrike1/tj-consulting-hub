@@ -1,5 +1,9 @@
 import { Metadata } from 'next';
-import SprintPanel from '@/components/sprint/SprintPanel';
+import { Anton, Archivo } from 'next/font/google';
+import TetrApp from '@/components/sprint/TetrApp';
+
+const display = Anton({ weight: '400', subsets: ['latin'], variable: '--font-tetr-display' });
+const body = Archivo({ subsets: ['latin'], weight: ['500', '700', '800', '900'], variable: '--font-tetr-body' });
 
 export const metadata: Metadata = {
   title: 'Blocks',
@@ -8,8 +12,9 @@ export const metadata: Metadata = {
 
 export default function TetrPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#050507] px-4 pb-8 pt-24">
-      <SprintPanel />
-    </div>
+    <TetrApp
+      fontClass={`${display.variable} ${body.variable}`}
+      fonts={{ display: display.style.fontFamily, body: body.style.fontFamily }}
+    />
   );
 }

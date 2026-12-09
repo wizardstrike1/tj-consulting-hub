@@ -28,7 +28,11 @@ export default function RootTemplate({ children }: PropsWithChildren) {
     bgColour = 'bg-foreground';
   }
 
+  const fullPath = usePathname();
+  const bare = fullPath?.startsWith('/tetr'); // the game page skips the intro and footer
+
   useEffect(() => {
+    if (bare) { setIsLoading(false); return; }
     setTimeout(() => {
       setIsLoading(false);
       document.body.style.cursor = 'default';
@@ -36,6 +40,8 @@ export default function RootTemplate({ children }: PropsWithChildren) {
     }, 800);
     console.log('loading', isLoading);
   }, []);
+
+  if (bare) return <main ref={container} className="min-h-screen overflow-x-clip">{children}</main>;
 
   return (
     <main className="min-h-screen overflow-x-clip">

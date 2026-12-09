@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { useAuth } from './AuthProvider';
 
 const linkStyle = 'inline-flex h-8 items-center whitespace-nowrap leading-6 underline-offset-4 transition-opacity hover:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4';
 
 export default function LoginButton() {
   const { identity, logout } = useAuth();
+  const pathname = usePathname();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -52,7 +54,7 @@ export default function LoginButton() {
     finally { setBusy(false); setOpen(false); }
   }
 
-  if (!identity) return <a href="/api/auth/login/" className={`${linkStyle} underline`}>Log in</a>;
+  if (!identity) return <a href={`/api/auth/login/?next=${encodeURIComponent(pathname || '/')}`} className={`${linkStyle} underline`}>Log in</a>;
 
   return (
     <div className="relative flex h-8 items-center">
