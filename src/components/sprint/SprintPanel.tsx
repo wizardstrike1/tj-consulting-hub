@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   BLITZ_DURATION_MS, COLS, FIELD_TOP, GameMode, LINE_GOAL, PieceType, ROWS, SHAPES, SprintGame, VISIBLE_ROWS, COUNTDOWN_MS
 } from './engine';
@@ -20,7 +19,7 @@ const BOARD_W = COLS * CELL;
 const BOARD_H = VISIBLE_ROWS * CELL;
 const WIDTH = SIDE * 2 + GAP * 2 + BOARD_W;
 const HEIGHT = BOARD_Y + BOARD_H + 4;
-const MODAL_CHROME_HEIGHT = 200;
+const CHROME_HEIGHT = 260; // site header, page padding, card header and mode row
 const BOARD_WIDTH_RATIO = WIDTH / HEIGHT;
 const FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
 
@@ -194,7 +193,7 @@ type Listening = { action: Action; slot: 0 | 1 } | null;
 
 const linkButton = 'whitespace-nowrap text-sm font-semibold underline underline-offset-4 transition-opacity hover:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4';
 
-export default function SprintModal({ onClose }: { onClose: () => void }) {
+export default function SprintPanel() {
   const [mode, setMode] = useState<GameMode>('sprint');
   const [settings, setSettings] = useState<SprintSettings>(DEFAULT_SETTINGS);
   const [loaded, setLoaded] = useState(false);
@@ -208,21 +207,14 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
   const settingsRef = useRef(settings);
   const showSettingsRef = useRef(showSettings);
   const listeningRef = useRef(listening);
-  const onCloseRef = useRef(onClose);
   settingsRef.current = settings;
   showSettingsRef.current = showSettings;
   listeningRef.current = listening;
-  onCloseRef.current = onClose;
 
   useEffect(() => {
     setSettings(loadSettings());
     setLoaded(true);
     dialogRef.current?.focus();
-    // Stop painting the animated site underneath while the game covers it.
-    const site = document.querySelector<HTMLElement>('.desktop-site');
-    const previous = site?.style.visibility ?? '';
-    if (site) site.style.visibility = 'hidden';
-    return () => { if (site) site.style.visibility = previous; };
   }, []);
 
   function update(next: SprintSettings) {
@@ -300,11 +292,11 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
         setListening(null);
         return;
       }
-      if (e.code === 'Escape') {
+      if (e.code === 'Escape' && showSettingsRef.current) {
         e.preventDefault();
         e.stopPropagation();
-        if (showSettingsRef.current) { setShowSettings(false); requestAnimationFrame(() => dialogRef.current?.focus()); }
-        else onCloseRef.current();
+        setShowSettings(false);
+        requestAnimationFrame(() => dialogRef.current?.focus());
         return;
       }
       if (showSettingsRef.current) return;
@@ -342,7 +334,7 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
   }, []);
 
   const canvasStyle: React.CSSProperties = {
-    width: `min(${WIDTH}px, calc(100vw - 80px), calc(${(BOARD_WIDTH_RATIO * 100).toFixed(2)}vh - ${(BOARD_WIDTH_RATIO * MODAL_CHROME_HEIGHT).toFixed(2)}px))`,
+    width: `min(${WIDTH}px, calc(100vw - 80px), calc(${(BOARD_WIDTH_RATIO * 100).toFixed(2)}vh - ${(BOARD_WIDTH_RATIO * CHROME_HEIGHT).toFixed(2)}px))`,
     aspectRatio: `${WIDTH} / ${HEIGHT}`
   };
   const settingsStyle: React.CSSProperties = {
@@ -357,18 +349,13 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
     { id: 'classic', label: 'Original Tetris' }
   ];
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#050507] p-4"
-      data-lenis-prevent
-    >
-      <div
+  return (
+    <div className="flex w-full justify-center" data-lenis-prevent>
+      <section
         ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
         aria-label="Blocks game"
         tabIndex={-1}
-        className="flex max-h-[calc(100vh-2rem)] max-w-full flex-col gap-4 overflow-y-auto rounded-2xl bg-[#0c0c0f] p-6 text-white shadow-2xl outline-none"
+        className="flex max-w-full flex-col gap-4 rounded-2xl bg-[#0c0c0f] p-6 text-white shadow-2xl outline-none"
       >
         <div className="flex items-center justify-between gap-6">
           <h2 className="text-lg font-semibold tracking-tight">
@@ -386,9 +373,6 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
               onClick={(e) => { setListening(null); setShowSettings((v) => !v); refocus(e); }}
             >
               {showSettings ? 'Back to game' : 'Settings'}
-            </button>
-            <button type="button" className={linkButton} onClick={onClose} aria-label="Close game">
-              Close
             </button>
           </div>
         </div>
@@ -425,9 +409,8 @@ export default function SprintModal({ onClose }: { onClose: () => void }) {
             <canvas ref={canvasRef} style={canvasStyle} className="block max-w-full" />
           </>
         )}
-      </div>
-    </div>,
-    document.body
+      </section>
+    </div>
   );
 }
 

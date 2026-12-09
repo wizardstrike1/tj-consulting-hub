@@ -4,7 +4,6 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { assetPath } from '@/lib/utils';
 import LoginButton from '@/components/auth/LoginButton';
-import SprintButton from '@/components/sprint/SprintButton';
 
 export default function Header() {
   const header = useRef(null);
@@ -33,7 +32,6 @@ export default function Header() {
       <nav aria-label="Main navigation" className="z-10 flex h-8 shrink-0 items-center gap-3 text-sm font-semibold leading-6 sm:gap-8 sm:text-base">
         <Link href={'/about'} className="inline-flex h-8 items-center leading-6">About</Link>
         <Link href={'/projects'} className="inline-flex h-8 items-center leading-6">Projects</Link>
-        <SprintButton />
         <LoginButton />
       </nav>
     </header>
