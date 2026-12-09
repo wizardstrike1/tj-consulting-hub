@@ -28,7 +28,7 @@ export const PIECE_COLORS: Record<PieceType, string> = {
   L: '#ff8a1f'
 };
 
-export type Fonts = { display: string; body: string };
+export type Fonts = { display: string; body: string; note: string };
 
 // Parallelogram slanting right-to-left, the house shape for tags and panels.
 function slant(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, s: number) {
@@ -129,29 +129,29 @@ function liveStats(game: SprintGame): Stat[] {
   switch (game.mode) {
     case 'sprint':
       return [
-        { label: 'LINES', value: `${game.lines}/${LINE_GOAL}` },
-        { label: 'PPS', value: pps },
-        { label: 'TIME', value: formatTime(game.elapsed), primary: true }
+        { label: 'lines', value: `${game.lines}/${LINE_GOAL}` },
+        { label: 'pps', value: pps },
+        { label: 'time', value: formatTime(game.elapsed), primary: true }
       ];
     case 'blitz':
       return [
-        { label: 'TIME LEFT', value: formatTime(BLITZ_DURATION_MS - game.elapsed) },
-        { label: 'LINES', value: String(game.lines) },
-        { label: 'LEVEL', value: String(game.level) },
-        { label: 'SCORE', value: game.score.toLocaleString('en-US'), primary: true }
+        { label: 'time left', value: formatTime(BLITZ_DURATION_MS - game.elapsed) },
+        { label: 'lines', value: String(game.lines) },
+        { label: 'level', value: String(game.level) },
+        { label: 'score', value: game.score.toLocaleString('en-US'), primary: true }
       ];
     case 'classic':
       return [
-        { label: 'LEVEL', value: String(game.level) },
-        { label: 'LINES', value: String(game.lines) },
-        { label: 'TIME', value: formatTime(game.elapsed) },
-        { label: 'SCORE', value: game.score.toLocaleString('en-US'), primary: true }
+        { label: 'level', value: String(game.level) },
+        { label: 'lines', value: String(game.lines) },
+        { label: 'time', value: formatTime(game.elapsed) },
+        { label: 'score', value: game.score.toLocaleString('en-US'), primary: true }
       ];
     default:
       return [
-        { label: 'TIME', value: formatTime(game.elapsed) },
-        { label: 'PPS', value: pps },
-        { label: 'LINES', value: String(game.lines), primary: true }
+        { label: 'time', value: formatTime(game.elapsed) },
+        { label: 'pps', value: pps },
+        { label: 'lines', value: String(game.lines), primary: true }
       ];
   }
 }
@@ -242,11 +242,11 @@ export function drawGame(ctx: CanvasRenderingContext2D, game: SprintGame, settin
       ctx.fillText(stat.value, SIDE, y);
       y -= 34;
     }
-    ctx.font = `800 12px ${fonts.body}`;
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.font = `22px ${fonts.note}`;
+    ctx.fillStyle = mode.color;
     ctx.textAlign = 'right';
-    ctx.fillText(stat.label, SIDE, y);
-    y -= 22;
+    ctx.fillText(stat.label, SIDE, y - 2);
+    y -= 26;
   }
 
   // Line-clear callout: pops in, holds, fades.
@@ -275,9 +275,9 @@ export function drawGame(ctx: CanvasRenderingContext2D, game: SprintGame, settin
     ctx.fillText(clear.label, 0, 0, SIDE);
     ctx.textBaseline = 'alphabetic';
     if (clear.detail) {
-      ctx.font = `800 14px ${fonts.body}`;
+      ctx.font = `22px ${fonts.note}`;
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(clear.detail, 0, 44);
+      ctx.fillText(clear.detail, 0, 46);
     }
     ctx.restore();
   }

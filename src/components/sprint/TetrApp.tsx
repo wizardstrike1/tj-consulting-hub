@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useAuth } from '@/components/auth/AuthProvider';
-import type { GameMode, RunStats, SprintGame, Status } from './engine';
+import { PIECES, SHAPES, type GameMode, type RunStats, type SprintGame, type Status } from './engine';
 import GameView from './GameView';
 import {
   formatValue, isRanked, lowerIsBetter, MODES, modeInfo, RANKED_MODES,
   type LeaderboardResponse, type ModeInfo, type RankedMode, type Submission, type SubmitResponse
 } from './modes';
 import { loadRecord, saveRecord, type BestRecord } from './records';
-import type { Fonts } from './render';
+import { PIECE_COLORS, type Fonts } from './render';
 import {
   Action, ACTIONS, DEFAULT_SETTINGS, formatTime, keyLabel, loadSettings, saveSettings, SDF_INSTANT,
   type SprintSettings
@@ -71,7 +71,7 @@ export default function TetrApp({ fonts, fontClass }: { fonts: Fonts; fontClass:
   const [result, setResult] = useState<Result | null>(null);
   const [submit, setSubmit] = useState<SubmitState>({ state: 'idle' });
   const [accent, setAccent] = useState(MODES[0].color);
-  const stableFonts = useMemo(() => fonts, [fonts.display, fonts.body]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stableFonts = useMemo(() => fonts, [fonts.display, fonts.body, fonts.note]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setSettings(loadSettings());
@@ -137,14 +137,14 @@ export default function TetrApp({ fonts, fontClass }: { fonts: Fonts; fontClass:
   };
 
   return (
-    <div className={`tetr-stage ${fontClass}`} style={stageStyle(accent)}>
+    <div className={`tetr-stage ${screen === 'menu' ? 'tetr-stage-menu' : ''} ${fontClass}`} style={stageStyle(accent)}>
       <div className="tetr-slash" aria-hidden="true" />
       <div className="tetr-slash tetr-slash-thin" aria-hidden="true" />
+      {screen === 'menu' && <FallingPieces />}
       <div className="relative z-10 flex min-h-screen w-full items-center justify-center px-6 pb-10 pt-20">
         {screen === 'menu' && (
           <Menu
             records={records}
-            signedIn={identity ? identity.name : null}
             onFocusAccent={setAccent}
             onPick={start}
             onLeaderboard={() => { setAccent('#3dff8b'); setScreen('leaderboard'); }}
@@ -189,9 +189,50 @@ export default function TetrApp({ fonts, fontClass }: { fonts: Fonts; fontClass:
 
 /* ───────────────────────────── Menu ───────────────────────────── */
 
-function Menu({ records, signedIn, onFocusAccent, onPick, onLeaderboard, onConfig }: {
+// Pieces tumbling down behind the menu. Positions come from the index, not
+// Math.random, so server and client render the same thing.
+const FALLING = Array.from({ length: 14 }, (_, i) => {
+  const type = PIECES[(i * 3) % PIECES.length];
+  const r = (n: number) => ((i * 7919 + n * 104729) % 1000) / 1000;
+  return {
+    type,
+    left: `${Math.round(r(1) * 96)}%`,
+    cell: `${16 + Math.round(r(2) * 20)}px`,
+    dur: `${14 + Math.round(r(3) * 14)}s`,
+    delay: `${-Math.round(r(4) * 28)}s`,
+    spin: `${(r(5) > 0.5 ? 1 : -1) * (90 + Math.round(r(6) * 270))}deg`,
+    alpha: (0.35 + r(7) * 0.4).toFixed(2)
+  };
+});
+
+function FallingPieces() {
+  return (
+    <div className="tetr-fall-layer" aria-hidden="true">
+      {FALLING.map((piece, i) => (
+        <div
+          key={i}
+          className="tetr-fall"
+          style={{
+            left: piece.left,
+            ['--cell' as string]: piece.cell,
+            ['--dur' as string]: piece.dur,
+            ['--delay' as string]: piece.delay,
+            ['--spin' as string]: piece.spin,
+            ['--alpha' as string]: piece.alpha,
+            ['--color' as string]: PIECE_COLORS[piece.type]
+          }}
+        >
+          {SHAPES[piece.type][0].map(([x, y]) => (
+            <span key={`${x}-${y}`} style={{ gridColumn: x + 1, gridRow: y + 1 }} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Menu({ records, onFocusAccent, onPick, onLeaderboard, onConfig }: {
   records: Records;
-  signedIn: string | null;
   onFocusAccent: (color: string) => void;
   onPick: (mode: GameMode) => void;
   onLeaderboard: () => void;
@@ -233,20 +274,11 @@ function Menu({ records, signedIn, onFocusAccent, onPick, onLeaderboard, onConfi
   return (
     <div className="tetr-enter grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1fr_1.15fr]">
       <div className="relative select-none">
-        <p className="tetr-body tetr-chip mb-5" style={{ background: '#ffffff', color: '#0b0b0b' }}>
-          TJ CONSULTING · AFTER HOURS
-        </p>
         <h1 className="tetr-title tetr-display">
           <span>BLOCK</span>
           <span className="tetr-title-pop">S!</span>
         </h1>
-        <p className="tetr-body mt-6 max-w-sm text-base font-semibold leading-snug text-white/80">
-          Pick a mode. Stack fast. Your bests post to the board when you&apos;re logged in.
-        </p>
-        <p className="tetr-body mt-6 text-xs font-extrabold uppercase tracking-[0.25em] text-white/60">
-          {signedIn ? <>Playing as <span className="text-white">{signedIn}</span></> : 'Guest — log in (top right) to rank'}
-        </p>
-        <p className="tetr-body mt-3 text-xs font-bold uppercase tracking-[0.25em] text-white/40">
+        <p className="tetr-body mt-10 text-xs font-bold uppercase tracking-[0.25em] text-white/40">
           <kbd className="tetr-kbd">↑</kbd> <kbd className="tetr-kbd">↓</kbd> choose · <kbd className="tetr-kbd">Enter</kbd> go
         </p>
       </div>
@@ -264,9 +296,8 @@ function Menu({ records, signedIn, onFocusAccent, onPick, onLeaderboard, onConfi
                   onFocus={() => select(i)}
                   onClick={() => activate(i)}
                 >
-                  <span className="tetr-display text-3xl leading-none">{item.kind === 'board' ? 'LEADERBOARD' : 'CONFIG'}</span>
-                  <span className="tetr-body text-xs font-extrabold uppercase tracking-[0.2em] opacity-70">
-                    {item.kind === 'board' ? 'See who rules the stack' : 'Handling & controls'}
+                  <span className="tetr-mode-face">
+                    <span className="tetr-display text-3xl leading-none">{item.kind === 'board' ? 'LEADERBOARD' : 'CONFIG'}</span>
                   </span>
                 </button>
               </div>
@@ -283,14 +314,18 @@ function Menu({ records, signedIn, onFocusAccent, onPick, onLeaderboard, onConfi
                 onFocus={() => select(i)}
                 onClick={() => activate(i)}
               >
-                <span className="tetr-mode-num tetr-display">{String(i + 1).padStart(2, '0')}</span>
-                <span className="flex min-w-0 flex-col items-start">
-                  <span className="tetr-display text-5xl leading-[0.95]">{mode.name}</span>
-                  <span className="tetr-body truncate text-sm font-bold opacity-80">{mode.tagline}</span>
-                </span>
-                <span className="tetr-mode-pb">
-                  <span className="tetr-body text-[10px] font-extrabold tracking-[0.25em] opacity-70">BEST</span>
-                  <span className="tetr-display text-2xl leading-none">{record ? formatValue(mode.id, record.value) : '—'}</span>
+                <span className="tetr-mode-face">
+                  <span className="tetr-mode-num tetr-display">{String(i + 1).padStart(2, '0')}</span>
+                  <span className="flex min-w-0 flex-col items-start">
+                    <span className="tetr-display text-5xl leading-[0.95]">{mode.name}</span>
+                    <span className="tetr-body truncate text-sm font-bold opacity-80">{mode.tagline}</span>
+                  </span>
+                  {record && (
+                    <span className="tetr-mode-pb">
+                      <span className="tetr-note">best</span>
+                      <span className="tetr-display text-2xl leading-none">{formatValue(mode.id, record.value)}</span>
+                    </span>
+                  )}
                 </span>
               </button>
             </div>
@@ -331,50 +366,41 @@ function Results({ result, submit, retryKey, onRetry, onMenu, onLeaderboard }: {
   const main = mode.id === 'sprint'
     ? (result.status === 'won' ? formatTime(result.elapsed) : `${result.lines}/40`)
     : mode.id === 'zen' ? String(result.lines) : result.score.toLocaleString('en-US');
-  const mainLabel = mode.id === 'sprint' ? (result.status === 'won' ? 'FINAL TIME' : 'LINES CLEARED')
-    : mode.id === 'zen' ? 'LINES' : 'FINAL SCORE';
+  const mainLabel = mode.id === 'sprint' ? (result.status === 'won' ? 'final time' : 'lines cleared')
+    : mode.id === 'zen' ? 'lines' : 'final score';
 
   let delta: string | null = null;
   if (result.value !== null && result.previous !== null && !result.newBest) {
     const diff = result.value - result.previous;
     delta = mode.id === 'sprint'
-      ? `${diff >= 0 ? '+' : '−'}${(Math.abs(diff) / 1000).toFixed(3)}s vs best ${formatTime(result.previous)}`
-      : `${(result.previous - result.value).toLocaleString('en-US')} short of best ${formatValue(mode.id, result.previous)}`;
+      ? `${diff >= 0 ? '+' : '−'}${(Math.abs(diff) / 1000).toFixed(3)}s off your best`
+      : `${(result.previous - result.value).toLocaleString('en-US')} short of your best`;
   }
 
   const cards: [string, string][] = [
-    ['PIECES', String(result.pieces)],
-    ['PPS', pps.toFixed(2)],
-    ['INPUTS', String(result.inputs)],
-    ['KPP', result.pieces ? (result.inputs / result.pieces).toFixed(2) : '0.00'],
-    ['KPS', (result.inputs / seconds).toFixed(2)],
-    ['HOLDS', String(stats.holds)],
-    ['LINES', String(result.lines)],
-    ['TIME', formatTime(result.elapsed)],
-    ...(mode.id !== 'sprint' ? [['SCORE', result.score.toLocaleString('en-US')], ['LEVEL', String(result.level)]] as [string, string][] : []),
-    ['SINGLES', String(stats.clears[0])],
-    ['DOUBLES', String(stats.clears[1])],
-    ['TRIPLES', String(stats.clears[2])],
-    ['QUADS', String(stats.clears[3])],
-    ['T-SPINS', String(stats.tspins)],
-    ['T-SPIN MINIS', String(stats.tspinMinis)],
-    ['ALL CLEARS', String(stats.allClears)],
-    ['MAX COMBO', String(Math.max(0, stats.maxCombo))],
-    ['MAX B2B', String(Math.max(0, stats.maxB2B))]
+    ['pieces', String(result.pieces)],
+    ['pps', pps.toFixed(2)],
+    ['inputs', String(result.inputs)],
+    ['kpp', result.pieces ? (result.inputs / result.pieces).toFixed(2) : '0.00'],
+    ['kps', (result.inputs / seconds).toFixed(2)],
+    ['holds', String(stats.holds)],
+    ['lines', String(result.lines)],
+    ['time', formatTime(result.elapsed)],
+    ...(mode.id !== 'sprint' ? [['score', result.score.toLocaleString('en-US')], ['level', String(result.level)]] as [string, string][] : []),
+    ['singles', String(stats.clears[0])],
+    ['doubles', String(stats.clears[1])],
+    ['triples', String(stats.clears[2])],
+    ['quads', String(stats.clears[3])],
+    ['t-spins', String(stats.tspins)],
+    ['t-spin minis', String(stats.tspinMinis)],
+    ['all clears', String(stats.allClears)],
+    ['max combo', String(Math.max(0, stats.maxCombo))],
+    ['max b2b', String(Math.max(0, stats.maxB2B))]
   ];
 
-  let board: string;
-  switch (submit.state) {
-    case 'sending': board = 'Posting to the leaderboard…'; break;
-    case 'done': board = submit.response.rank
-      ? `${submit.response.improved ? 'New board best! ' : ''}Rank #${submit.response.rank} of ${submit.response.total}`
-      : 'Posted to the leaderboard'; break;
-    case 'login': board = 'Log in (top right) to put this on the leaderboard'; break;
-    case 'offline': board = 'Leaderboard isn’t switched on yet'; break;
-    case 'error': board = 'Couldn’t reach the leaderboard'; break;
-    case 'unranked': board = mode.ranked ? 'This run didn’t count toward the leaderboard' : 'Zen runs aren’t ranked — just vibes'; break;
-    default: board = '';
-  }
+  let board = '';
+  if (submit.state === 'done' && submit.response.rank) board = `#${submit.response.rank} on the leaderboard`;
+  else if (submit.state === 'login') board = 'log in to get on the leaderboard';
 
   return (
     <div className="tetr-enter grid w-full max-w-6xl gap-10 lg:grid-cols-[1fr_1.1fr]" style={{ ['--accent' as string]: mode.color }}>
@@ -383,11 +409,11 @@ function Results({ result, submit, retryKey, onRetry, onMenu, onLeaderboard }: {
           <span className="tetr-display text-2xl leading-none">{mode.name}</span>
         </div>
         <h2 className="tetr-display tetr-results-head">{headline}</h2>
-        <p className="tetr-body mt-6 text-xs font-extrabold tracking-[0.3em] text-white/70">{mainLabel}</p>
+        <p className="tetr-note mt-8 text-3xl" style={{ color: mode.color }}>{mainLabel}</p>
         <p className="tetr-display tetr-results-main" style={{ color: mode.color }}>{main}</p>
         {result.newBest && <p className="tetr-burst tetr-display mt-4 text-3xl">NEW PERSONAL BEST!</p>}
         {delta && <p className="tetr-body mt-4 text-lg font-bold text-white/80">{delta}</p>}
-        {board && <p className="tetr-body tetr-chip mt-5" style={{ background: '#ffffff', color: '#0b0b0b' }}>{board}</p>}
+        {board && <p className="tetr-note mt-4 text-2xl text-white/85">{board}</p>}
         <div className="mt-8 flex flex-wrap gap-4">
           <button type="button" className="tetr-cta" onClick={onRetry} style={{ ['--accent' as string]: mode.color, ['--ink' as string]: mode.ink }}>
             RETRY <kbd className="tetr-kbd tetr-kbd-dark">{retryKey}</kbd>
@@ -406,7 +432,7 @@ function Results({ result, submit, retryKey, onRetry, onMenu, onLeaderboard }: {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {cards.map(([label, value], i) => (
           <div key={label} className="tetr-stat" style={{ ['--i' as string]: i }}>
-            <span className="tetr-body text-[10px] font-extrabold tracking-[0.25em] text-white/60">{label}</span>
+            <span className="tetr-note text-lg" style={{ color: mode.color }}>{label}</span>
             <span className="tetr-display text-3xl leading-none text-white">{value}</span>
           </div>
         ))}
@@ -474,8 +500,8 @@ function Leaderboard({ initial, signedIn, onBack }: { initial: RankedMode; signe
       </div>
 
       {data?.me && (
-        <p className="tetr-body tetr-chip self-start" style={{ background: info.color, color: info.ink }}>
-          YOU: #{data.me.rank} · {formatValue(tab, data.me.value)}
+        <p className="tetr-note self-start text-3xl" style={{ color: info.color }}>
+          you&apos;re #{data.me.rank} with {formatValue(tab, data.me.value)}
         </p>
       )}
 
@@ -490,7 +516,7 @@ function Leaderboard({ initial, signedIn, onBack }: { initial: RankedMode; signe
           <li key={`${entry.rank}-${entry.name}`} className="tetr-row" data-me={entry.me} data-top={entry.rank <= 3} style={{ ['--i' as string]: i }}>
             <span className="tetr-display tetr-row-rank">#{entry.rank}</span>
             <span className="tetr-body truncate text-lg font-extrabold">{entry.name}{entry.me ? ' (you)' : ''}</span>
-            <span className="tetr-body hidden text-sm font-bold text-white/60 sm:block">{entry.pps.toFixed(2)} PPS</span>
+            <span className="tetr-note hidden text-xl opacity-70 sm:block">{entry.pps.toFixed(2)} pps</span>
             <span className="tetr-display text-3xl leading-none">{formatValue(tab, entry.value)}</span>
           </li>
         ))}
@@ -558,7 +584,6 @@ function Config({ settings, onChange, onBack }: {
               <span className="tetr-display text-3xl">{name}</span>
               <span className="tetr-display text-2xl text-[color:var(--accent)]">{show(settings[key])}</span>
             </span>
-            <span className="tetr-body text-xs font-bold uppercase tracking-[0.15em] text-white/60">{hint}</span>
             <input
               type="range"
               min={min}
@@ -596,16 +621,11 @@ function Config({ settings, onChange, onBack }: {
       </div>
 
       <div className="tetr-panel">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <span className="tetr-display text-3xl">CONTROLS</span>
-          <span className="tetr-body text-xs font-bold uppercase tracking-[0.15em] text-white/60">
-            Click a key, press the new one · Backspace clears · Esc cancels
-          </span>
-        </div>
+        <span className="tetr-display mb-3 block text-3xl">CONTROLS</span>
         <div className="grid gap-x-8 sm:grid-cols-2">
           {ACTIONS.map(({ id, label }) => (
             <div key={id} className="flex items-center justify-between gap-3 border-b border-white/10 py-2">
-              <span className="tetr-body text-sm font-extrabold uppercase tracking-wider">{label}</span>
+              <span className="tetr-body text-base font-bold">{label}</span>
               <span className="flex gap-2">
                 {([0, 1] as const).map((slot) => {
                   const active = listening?.action === id && listening.slot === slot;

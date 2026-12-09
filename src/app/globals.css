@@ -223,17 +223,6 @@
   to { opacity: 1; transform: none; }
 }
 
-.tetr-chip {
-  display: inline-block;
-  padding: 6px 16px;
-  font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  transform: skewX(-12deg);
-  box-shadow: 5px 5px 0 var(--accent);
-}
-
 .tetr-title {
   display: flex;
   align-items: flex-end;
@@ -271,7 +260,9 @@
   filter: drop-shadow(5px 5px 0 #fff);
 }
 
-/* Mode buttons: a diagonal staircase of slashed panels. */
+/* Mode buttons: a diagonal staircase of slashed panels. The outer button is the
+   frame and the inner face is inset by the frame width, so every edge, including
+   the slanted ones, gets the same clean border. */
 .tetr-item {
   margin-left: calc(var(--i) * 22px);
   transition: transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1.4), filter 180ms ease;
@@ -280,27 +271,46 @@
 }
 .tetr-item[data-active='true'] {
   transform: translateX(26px) rotate(-2deg) scale(1.03);
-  filter: drop-shadow(8px 8px 0 #fff) drop-shadow(5px 5px 0 var(--tetr-ink));
+  filter: drop-shadow(8px 8px 0 #fff);
   z-index: 1;
 }
 .tetr-mode {
+  --cut: 22px;
+  display: block;
+  width: 100%;
+  padding: 3px;
+  text-align: left;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.92);
+  clip-path: polygon(var(--cut) 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
+  outline: none;
+}
+.tetr-mode-face {
+  position: relative;
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 18px;
-  width: 100%;
-  padding: 14px 42px 14px 30px;
-  text-align: left;
-  color: #fff;
+  padding: 12px 44px 12px 48px;
   background: var(--tetr-ink);
-  border-left: 14px solid var(--accent);
-  clip-path: polygon(22px 0, 100% 0, calc(100% - 22px) 100%, 0 100%);
-  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.85);
+  clip-path: polygon(calc(var(--cut) - 1px) 0, 100% 0, calc(100% - var(--cut) + 1px) 100%, 0 100%);
   transition: background-color 160ms ease, color 160ms ease;
-  outline: none;
 }
-.tetr-item[data-active='true'] .tetr-mode { background: var(--accent); color: var(--ink, var(--tetr-ink)); box-shadow: inset 0 0 0 3px var(--tetr-ink); }
-.tetr-mode-small { grid-template-columns: 1fr auto; padding-top: 10px; padding-bottom: 10px; }
+/* Accent stripe running parallel to the slanted left edge. */
+.tetr-mode-face::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--cut) + 12px);
+  background: var(--accent);
+  clip-path: polygon(var(--cut) 0, 100% 0, 12px 100%, 0 100%);
+}
+.tetr-item[data-active='true'] .tetr-mode { background: var(--tetr-ink); }
+.tetr-item[data-active='true'] .tetr-mode-face { background: var(--accent); color: var(--ink, var(--tetr-ink)); }
+.tetr-item[data-active='true'] .tetr-mode-face::before { background: var(--tetr-ink); }
+.tetr-mode-small .tetr-mode-face { grid-template-columns: 1fr; padding-top: 10px; padding-bottom: 10px; }
 .tetr-mode-num {
   font-size: 54px;
   line-height: 1;
@@ -309,7 +319,18 @@
   -webkit-text-fill-color: transparent;
 }
 .tetr-item[data-active='true'] .tetr-mode-num { color: var(--tetr-ink); }
-.tetr-mode-pb { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; white-space: nowrap; }
+.tetr-mode-pb { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
+.tetr-mode-pb .tetr-note { font-size: 22px; color: var(--accent); }
+.tetr-item[data-active='true'] .tetr-mode-pb .tetr-note { color: var(--tetr-ink); }
+
+/* Small labels are brush-lettered notes rather than tiny spaced-out caps. */
+.tetr-note {
+  display: inline-block;
+  font-family: var(--font-tetr-note), cursive;
+  line-height: 1;
+  transform: rotate(-4deg);
+  transform-origin: left center;
+}
 
 /* Buttons */
 .tetr-cta {
@@ -437,6 +458,44 @@
 .tetr-keycap:hover { box-shadow: inset 0 0 0 2px #fff; }
 .tetr-keycap[data-active='true'] { background: #fff; color: var(--tetr-ink); }
 
+/* ── Menu motion: falling pieces, drifting halftone, a bouncing title. Only while
+   the menu is up, so nothing extra moves behind a game in progress. ── */
+.tetr-fall-layer { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
+.tetr-fall {
+  position: absolute;
+  top: 0;
+  display: grid;
+  grid-template-columns: repeat(4, var(--cell));
+  grid-auto-rows: var(--cell);
+  opacity: var(--alpha);
+  animation: tetr-fall var(--dur) linear infinite;
+  animation-delay: var(--delay);
+  will-change: transform;
+}
+.tetr-fall span {
+  background: var(--color);
+  border: 2px solid var(--tetr-ink);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.45);
+}
+@keyframes tetr-fall {
+  from { transform: translateY(-25vh) rotate(0deg); }
+  to { transform: translateY(125vh) rotate(var(--spin)); }
+}
+.tetr-stage-menu .tetr-slash { animation: tetr-sway 7s ease-in-out infinite alternate; will-change: transform; }
+.tetr-stage-menu .tetr-slash-thin { animation-duration: 5s; animation-delay: -2s; }
+.tetr-slash::after { inset: -22px; }
+.tetr-stage-menu .tetr-slash::after { animation: tetr-dots 1.6s linear infinite; will-change: transform; }
+@keyframes tetr-sway { from { transform: translateX(-14px); } to { transform: translateX(18px); } }
+@keyframes tetr-dots { from { transform: translate(0, 0); } to { transform: translate(11px, 11px); } }
+.tetr-stage-menu .tetr-title-pop { display: inline-block; animation: tetr-bounce 2.4s cubic-bezier(0.3, 1.6, 0.5, 1) infinite; }
+@keyframes tetr-bounce {
+  0%, 70%, 100% { transform: rotate(10deg) translateY(-8%); }
+  78% { transform: rotate(-4deg) translateY(-22%) scale(1.12); }
+  88% { transform: rotate(14deg) translateY(-4%) scale(0.96); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .tetr-enter, .tetr-item, .tetr-stat, .tetr-row, .tetr-results-head, .tetr-burst { animation: none; }
+  .tetr-enter, .tetr-item, .tetr-stat, .tetr-row, .tetr-results-head, .tetr-burst,
+  .tetr-fall, .tetr-slash, .tetr-slash::after, .tetr-title-pop { animation: none !important; }
+  .tetr-fall-layer { display: none; }
 }

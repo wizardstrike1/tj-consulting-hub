@@ -342,7 +342,7 @@ export class SprintGame {
     if (allClear) this.stats.allClears++;
     const name = CLEAR_NAMES[Math.min(cleared, 4)];
     const label = allClear ? 'ALL CLEAR' : spin ? `T-SPIN ${spin === 'mini' ? 'MINI ' : ''}${name}` : name;
-    const detail = [this.b2b > 0 ? `B2B ×${this.b2b}` : '', this.combo > 0 ? `${this.combo} COMBO` : '']
+    const detail = [this.b2b > 0 ? `b2b ×${this.b2b}` : '', this.combo > 0 ? `${this.combo} combo` : '']
       .filter(Boolean).join('  ');
     this.lastClear = { label, detail, at: this.elapsed, big: difficult || allClear };
   }
