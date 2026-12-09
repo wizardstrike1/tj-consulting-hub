@@ -7,17 +7,16 @@ export type RankedMode = 'sprint' | 'blitz' | 'classic';
 export type ModeInfo = {
   id: GameMode;
   name: string;
-  tagline: string;
   color: string; // the mode's signature colour
   ink: string; // readable text colour on top of it
   ranked: boolean;
 };
 
 export const MODES: ModeInfo[] = [
-  { id: 'sprint', name: '40 LINES', tagline: 'Clear 40 lines as fast as possible', color: '#ff2d55', ink: '#0b0b0b', ranked: true },
-  { id: 'blitz', name: 'BLITZ', tagline: 'Score as much as possible in 2 minutes', color: '#ffe02e', ink: '#0b0b0b', ranked: true },
-  { id: 'classic', name: 'CLASSIC', tagline: 'The original game', color: '#ff3df5', ink: '#0b0b0b', ranked: true },
-  { id: 'zen', name: 'ZEN', tagline: 'No clock, no pressure.', color: '#2ee6ff', ink: '#0b0b0b', ranked: false }
+  { id: 'sprint', name: '40 LINES', color: '#ff2d55', ink: '#0b0b0b', ranked: true },
+  { id: 'blitz', name: 'BLITZ', color: '#ffe02e', ink: '#0b0b0b', ranked: true },
+  { id: 'classic', name: 'CLASSIC', color: '#ff3df5', ink: '#0b0b0b', ranked: true },
+  { id: 'zen', name: 'ZEN', color: '#2ee6ff', ink: '#0b0b0b', ranked: false }
 ];
 
 export const RANKED_MODES: RankedMode[] = ['sprint', 'blitz', 'classic'];

@@ -316,10 +316,7 @@ function Menu({ records, onFocusAccent, onPick, onLeaderboard, onConfig }: {
               >
                 <span className="tetr-mode-face">
                   <span className="tetr-mode-num tetr-display">{String(i + 1).padStart(2, '0')}</span>
-                  <span className="flex min-w-0 flex-col items-start">
-                    <span className="tetr-display text-5xl leading-[0.95]">{mode.name}</span>
-                    <span className="tetr-body truncate text-sm font-bold opacity-80">{mode.tagline}</span>
-                  </span>
+                  <span className="tetr-display tetr-mode-title text-5xl leading-[0.95]">{mode.name}</span>
                   {record && (
                     <span className="tetr-mode-pb">
                       <span className="tetr-note">best</span>
