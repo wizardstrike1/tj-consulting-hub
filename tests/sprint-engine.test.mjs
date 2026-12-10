@@ -13,6 +13,123 @@ const { BLITZ_DURATION_MS, COUNTDOWN_MS, SprintGame } = await import(
 
 const settings = { das: 167, arr: 33, sdf: 6 };
 
+async function moduleUrl(path) {
+  const source = await readFile(new URL(path, import.meta.url), 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
+  }).outputText;
+  return `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`;
+}
+
+const settingsUrl = await moduleUrl('../src/components/sprint/settings.ts');
+const { DEFAULT_SETTINGS } = await import(settingsUrl);
+const inputSource = await readFile(new URL('../src/components/sprint/input.ts', import.meta.url), 'utf8');
+const inputJs = ts.transpileModule(inputSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
+}).outputText.replace("'./settings'", JSON.stringify(settingsUrl));
+const { SprintInput } = await import(`data:text/javascript;base64,${Buffer.from(inputJs).toString('base64')}`);
+
+function start(mode = 'classic') {
+  const game = new SprintGame(settings, mode);
+  game.update(COUNTDOWN_MS);
+  game.active = { type: 'T', rot: 0, x: 3, y: 20 };
+  return game;
+}
+
+test('movement, soft drop and rotation work while other keys remain held', () => {
+  const game = start();
+  game.settings = { ...settings, arr: 200 };
+  const input = new SprintInput(game);
+  const bindings = DEFAULT_SETTINGS.bindings;
+  input.keyDown('ArrowLeft', bindings);
+  input.keyDown('ArrowDown', bindings);
+  input.keyDown('KeyX', bindings);
+  assert.equal(game.active.rot, 1);
+  game.update(200);
+  assert.ok(game.active.x < 2);
+  assert.ok(game.active.y > 20);
+  input.keyUp('KeyX');
+  input.keyUp('ArrowDown');
+  const x = game.active.x;
+  game.update(200);
+  assert.ok(game.active.x < x);
+});
+
+test('alternate bindings remain held until their last physical key is released', () => {
+  for (const action of ['left', 'soft']) {
+    const game = start();
+    const input = new SprintInput(game);
+    const bindings = { ...DEFAULT_SETTINGS.bindings, [action]: ['KeyQ', 'KeyW'] };
+    input.keyDown('KeyQ', bindings);
+    input.keyDown('KeyW', bindings);
+    input.keyUp('KeyQ');
+    game.update(200);
+    if (action === 'left') assert.ok(game.active.x < 2);
+    else assert.equal(game.active.y, 21);
+    input.keyUp('KeyW');
+    const x = game.active.x;
+    const y = game.active.y;
+    game.update(200);
+    assert.equal(game.active.x, x);
+    assert.equal(game.active.y, y);
+  }
+});
+
+test('last pressed direction wins, then releasing it resumes the held direction', () => {
+  const game = start();
+  const input = new SprintInput(game);
+  input.keyDown('ArrowLeft', DEFAULT_SETTINGS.bindings);
+  input.keyDown('ArrowRight', DEFAULT_SETTINGS.bindings);
+  game.update(200);
+  assert.ok(game.active.x > 3);
+  input.keyUp('ArrowRight');
+  const x = game.active.x;
+  game.update(200);
+  assert.ok(game.active.x < x);
+});
+
+test('duplicate keydowns fire once and releasing all keys clears movement', () => {
+  const game = start();
+  const input = new SprintInput(game);
+  const bindings = DEFAULT_SETTINGS.bindings;
+  input.keyDown('KeyX', bindings);
+  input.keyDown('KeyX', bindings);
+  assert.equal(game.active.rot, 1);
+  input.keyUp('KeyX');
+  input.keyDown('KeyX', bindings);
+  assert.equal(game.active.rot, 2);
+  input.keyDown('ArrowLeft', bindings);
+  input.keyDown('ArrowDown', bindings);
+  input.releaseAll();
+  const x = game.active.x;
+  game.update(200);
+  assert.equal(game.active.x, x);
+  assert.equal(game.active.y, 20);
+  input.keyDown('ArrowLeft', bindings);
+  assert.equal(game.active.x, x - 1);
+});
+
+test('Classic and Blitz gravity scale at 40% per level and retain the speed cap', () => {
+  for (const mode of ['classic', 'blitz']) {
+    for (const level of [1, 2, 5, 10, 100]) {
+      const game = start(mode);
+      game.lines = (level - 1) * 10;
+      // A short interval measures gravity without reaching the floor.
+      game.update(500);
+      assert.equal(game.active.y - 20, Math.floor(0.6 * Math.min(20, 1.4 ** (level - 1))));
+    }
+  }
+});
+
+test('Sprint and Zen keep their fixed gravity at higher levels', () => {
+  for (const mode of ['sprint', 'zen']) {
+    const game = start(mode);
+    game.lines = 90;
+    game.update(1000);
+    assert.equal(game.active.y, 21);
+  }
+});
+
 test('Blitz ends exactly at two minutes and records the time limit', () => {
   const game = new SprintGame(settings, 'blitz');
   game.update(COUNTDOWN_MS);

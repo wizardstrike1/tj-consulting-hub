@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { SprintGame } from './engine';
+import { SprintInput } from './input';
 import type { ModeInfo } from './modes';
 import { drawGame, HEIGHT, WIDTH, type Fonts } from './render';
 import { actionFor, keyLabel, SDF_INSTANT, type SprintSettings } from './settings';
@@ -32,6 +33,7 @@ export default function GameView({ mode, settings, fonts, onFinish, onQuit, onRe
     const game = new SprintGame({
       das: settings.das, arr: settings.arr, sdf: settings.sdf >= SDF_INSTANT ? Infinity : settings.sdf
     }, mode.id);
+    const input = new SprintInput(game);
     let finishedAt: number | null = null;
     let last = performance.now();
     let frame = requestAnimationFrame(function loop(now) {
@@ -53,14 +55,8 @@ export default function GameView({ mode, settings, fonts, onFinish, onQuit, onRe
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      switch (action) {
-        case 'reset': callbacks.current.onRetry(); break;
-        case 'left': case 'right': case 'soft': game.press(action); break;
-        case 'hard': game.hardDrop(); break;
-        case 'cw': game.rotate(1); break;
-        case 'ccw': game.rotate(3); break;
-        case 'flip': game.rotate(2); break;
-        case 'hold': game.holdPiece(); break;
+      if (input.keyDown(e.code, settings.bindings) === 'reset') {
+        callbacks.current.onRetry();
       }
     };
     const up = (e: KeyboardEvent) => {
@@ -68,17 +64,21 @@ export default function GameView({ mode, settings, fonts, onFinish, onQuit, onRe
       if (!action) return;
       e.preventDefault();
       e.stopPropagation();
-      if (action === 'left' || action === 'right' || action === 'soft') game.release(action);
+      input.keyUp(e.code);
     };
-    const release = () => game.releaseAll();
+    const release = () => input.releaseAll();
+    const visibility = () => { if (document.hidden) release(); };
     window.addEventListener('keydown', down, true);
     window.addEventListener('keyup', up, true);
     window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', visibility);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('keydown', down, true);
       window.removeEventListener('keyup', up, true);
       window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', visibility);
+      input.releaseAll();
     };
   }, [mode, settings, fonts]);
 

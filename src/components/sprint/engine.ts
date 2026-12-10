@@ -390,7 +390,7 @@ export class SprintGame {
       this.gravityAcc = 0;
     } else {
       const progression = this.mode === 'classic' || this.mode === 'blitz'
-        ? Math.min(20, Math.pow(1.3, this.level - 1))
+        ? Math.min(20, Math.pow(1.4, this.level - 1))
         : 1;
       const rate = GRAVITY * progression * (this.held.soft ? this.settings.sdf : 1);
       this.gravityAcc += (dt / 1000) * rate;
