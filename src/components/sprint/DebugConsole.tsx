@@ -33,7 +33,8 @@ export default function DebugConsole({ expiresAt }: { expiresAt: number }) {
   }, [expiresAt, identity?.id]);
 
   return (
-    <main className="mx-auto min-h-screen max-w-6xl px-6 pb-10 pt-28 text-white">
+    <div className="min-h-screen w-full bg-[#0b0b0b] text-white">
+    <main className="mx-auto min-h-screen max-w-6xl px-6 pb-10 pt-28">
       <a href="/tetr/" className="underline">← Blocks</a>
       <h1 className="mt-5 text-3xl font-bold">Developer console</h1>
       {!authorized ? <p className="mt-6" role="status">Checking access. If access expired, log in again as Leo Su.</p> : <>
@@ -44,6 +45,7 @@ export default function DebugConsole({ expiresAt }: { expiresAt: number }) {
         {tab === 'input' ? <InputDebugger /> : <PatchNoteEditor />}
       </>}
     </main>
+    </div>
   );
 }
 
