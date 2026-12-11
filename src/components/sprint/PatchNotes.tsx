@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { PatchNote } from '@/lib/server/tetr-tools';
 
-const publisherLabel = (note: PatchNote) => note.publisher ? `By ${note.publisher}` : 'Publisher not recorded';
+const publisherLabel = (note: PatchNote) => note.publisher || 'Publisher not recorded';
 
 export default function PatchNotes() {
   const [notes, setNotes] = useState<PatchNote[]>([]);
@@ -17,12 +17,7 @@ export default function PatchNotes() {
   if (!notes.length) return null;
   return (
     <details className="mx-auto mt-6 w-full max-w-3xl rounded-xl border border-white/20 bg-black/70 p-5 text-white">
-      <summary className="cursor-pointer">
-        <span className="inline-flex w-[calc(100%-1.5rem)] flex-wrap items-baseline justify-between gap-x-4 gap-y-1 align-top">
-          <span className="break-words font-bold">Patch notes · {notes[0].title}</span>
-          <span className="ml-auto text-right text-xs text-white/60">{publisherLabel(notes[0])}</span>
-        </span>
-      </summary>
+      <summary className="cursor-pointer font-bold">Patch notes</summary>
       {notes.map((note) => (
         <article key={note.id} className="mt-5 border-t border-white/10 pt-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

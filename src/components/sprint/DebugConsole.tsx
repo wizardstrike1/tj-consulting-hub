@@ -224,7 +224,7 @@ function PatchNoteEditor() {
       {notes.map(note => <article key={note.id} className="mt-4 rounded border border-white/20 p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h4 className="break-words font-bold">{note.title}</h4>
-          <span className="ml-auto text-right text-xs text-white/60">{note.publisher ? `By ${note.publisher}` : 'Publisher not recorded'}</span>
+          <span className="ml-auto text-right text-xs text-white/60">{note.publisher || 'Publisher not recorded'}</span>
         </div>
         <p className="mt-1 text-xs text-white/50">{new Date(note.publishedAt).toISOString().slice(0, 10)}</p>
         <p className="my-3 whitespace-pre-wrap break-words text-sm">{note.body}</p>
