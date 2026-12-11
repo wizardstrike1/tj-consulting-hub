@@ -54,13 +54,14 @@ export async function handleSettings(request: Request) {
   } catch { return json({ error: 'Account storage unavailable' }, 503); }
 }
 
-export type PatchNote = { id: string; title: string; body: string; publishedAt: number };
+export type PatchNote = { id: string; title: string; body: string; publishedAt: number; publisher?: string };
 const NOTES_KEY = 'tetr:patch-notes:v1';
 
 export async function handlePatchNotes(request: Request) {
   if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method' }, 405);
   if (request.method === 'POST') {
-    if (!canDebugTetr(readIdentity(request)) || !sameOrigin(request)) return json({ error: 'forbidden' }, 403);
+    const identity = readIdentity(request);
+    if (!canDebugTetr(identity) || !sameOrigin(request)) return json({ error: 'forbidden' }, 403);
     let body: unknown;
     try { body = await readBody(request, 16_384); }
     catch { return json({ error: 'Invalid patch note' }, 400); }
@@ -70,7 +71,10 @@ export async function handlePatchNotes(request: Request) {
       return json({ error: 'Use a title of 1–100 and body of 1–5000 characters' }, 400);
     }
     if (!tetrStorageConfigured()) return json({ error: 'Patch note storage is not configured' }, 503);
-    const published: PatchNote = { id: crypto.randomUUID(), title: note.title.trim(), body: note.body.trim(), publishedAt: Date.now() };
+    // Capture the verified public display name at publication time. Ignore any
+    // publisher supplied by the browser; account IDs/usernames remain private.
+    const published: PatchNote = { id: crypto.randomUUID(), title: note.title.trim(), body: note.body.trim(),
+      publishedAt: Date.now(), publisher: identity!.name };
     try {
       // A bounded Redis list preserves simultaneous publishes without overwrites.
       await tetrCommand(['EVAL', "redis.call('LPUSH', KEYS[1], ARGV[1]); redis.call('LTRIM', KEYS[1], 0, 19); return 1", 1, NOTES_KEY, JSON.stringify(published)]);

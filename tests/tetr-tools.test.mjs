@@ -83,7 +83,7 @@ test('settings reject signed-out, expired, cross-origin and malformed writes bef
 
 test('patch-note publishing is admin-only and same-origin, with plain text and bounded retention', async () => {
   setup();
-  const payload = { title: 'Release', body: '<script>alert(1)</script>\nPlain text, never rendered as HTML.' };
+  const payload = { title: 'Release', body: '<script>alert(1)</script>\nPlain text, never rendered as HTML.', publisher: 'Impersonated author' };
   for (const identity of [null, user(), { ...user(), name: 'Leo Su' }]) {
     assert.equal((await tools.handlePatchNotes(request('/api/tetr/patch-notes/', identity, 'POST', payload))).status, 403);
   }
@@ -100,6 +100,7 @@ test('patch-note publishing is admin-only and same-origin, with plain text and b
   assert.equal(published.length, 20);
   assert.equal(published[0].title, '24');
   assert.equal(published[0].body, payload.body);
+  assert.equal(published[0].publisher, 'Leo Su');
   assert.equal(published[0].username, undefined);
 });
 
