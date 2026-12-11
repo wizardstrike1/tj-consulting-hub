@@ -52,6 +52,7 @@ export type Submission = {
   lines: number;
   inputs: number;
   score: number;
+  ruleset?: number; // Blitz scoring/gravity version; old clients cannot post to the new board.
 };
 
 export type LeaderboardEntry = {

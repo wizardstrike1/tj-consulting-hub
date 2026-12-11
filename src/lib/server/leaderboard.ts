@@ -1,6 +1,7 @@
 // Node-only module. Leaderboard storage in Redis over the Upstash REST API, which
 // Vercel's "Upstash for Redis" storage integration provisions and configures.
 import type { Identity } from './ion-auth';
+import { blitzLevel, BLITZ_RULESET } from '@/components/sprint/blitz';
 import {
   isRanked, lowerIsBetter, type LeaderboardEntry, type LeaderboardResponse, type RankedMode,
   type Submission, type SubmitResponse
@@ -38,8 +39,8 @@ async function pipeline(commands: Command[]): Promise<unknown[]> {
   });
 }
 
-const boardKey = (mode: RankedMode) => `tetr:lb:${mode}`;
-const runKey = (mode: RankedMode) => `tetr:run:${mode}`;
+const boardKey = (mode: RankedMode) => `tetr:lb:${mode}${mode === 'blitz' ? `:v${BLITZ_RULESET}` : ''}`;
+const runKey = (mode: RankedMode) => `tetr:run:${mode}${mode === 'blitz' ? `:v${BLITZ_RULESET}` : ''}`;
 
 // Public boards show a first name and last initial, never usernames.
 export function displayName(identity: Identity) {
@@ -63,12 +64,16 @@ export function parseSubmission(body: unknown): Submission | null {
   const s = b as unknown as Submission;
   const pps = s.pieces / (s.elapsed / 1000);
   if (pps > 8) return null;
-  const maxScore = 300 * s.lines * (Math.floor(s.lines / 10) + 1);
+  // A generous upper bound: each locked piece could score a full spin, PC and
+  // combo bonus at the final level, plus at most 2 points per board row dropped.
+  const maxScore = s.mode === 'blitz'
+    ? (s.pieces * (3900 + 3500) + 25 * s.pieces * (s.pieces - 1)) * blitzLevel(s.lines) + 80 * s.pieces
+    : 300 * s.lines * (Math.floor(s.lines / 10) + 1);
   if (s.mode === 'sprint') {
     if (s.lines !== 40 || s.pieces < 100 || s.value !== s.elapsed || s.value < 10_000) return null;
   } else {
     if (s.value !== s.score || s.score > maxScore) return null;
-    if (s.mode === 'blitz' && (s.elapsed < 119_000 || s.elapsed > 120_500)) return null;
+    if (s.mode === 'blitz' && (s.ruleset !== BLITZ_RULESET || s.elapsed !== 120_000 || s.lines > 4 * s.pieces)) return null;
   }
   return s;
 }

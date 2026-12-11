@@ -1,4 +1,5 @@
 import type { GameMode } from './engine';
+import { BLITZ_RULESET } from './blitz';
 
 export type Action =
   | 'left' | 'right' | 'soft' | 'hard'
@@ -51,7 +52,7 @@ export const DEFAULT_SETTINGS: SprintSettings = {
 const SETTINGS_KEY = 'tj-consulting:sprint-settings';
 const BEST_KEYS: Record<GameMode, string> = {
   sprint: 'tj-consulting:sprint-best',
-  blitz: 'tj-consulting:blitz-best',
+  blitz: `tj-consulting:blitz-best:v${BLITZ_RULESET}`,
   zen: 'tj-consulting:zen-best',
   classic: 'tj-consulting:classic-best'
 };

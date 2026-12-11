@@ -1,33 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { tsUrl } from './load-ts.mjs';
 
-const engineSource = await readFile(new URL('../src/components/sprint/engine.ts', import.meta.url), 'utf8');
-const engineJs = ts.transpileModule(engineSource, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
-}).outputText;
 const { BLITZ_DURATION_MS, COUNTDOWN_MS, LEVEL_GRAVITY_GROWTH, MAX_GRAVITY_MULTIPLIER, SprintGame } = await import(
-  `data:text/javascript;base64,${Buffer.from(engineJs).toString('base64')}`
+  await tsUrl(new URL('../src/components/sprint/engine.ts', import.meta.url))
 );
 
 const settings = { das: 167, arr: 33, sdf: 6 };
 
-async function moduleUrl(path) {
-  const source = await readFile(new URL(path, import.meta.url), 'utf8');
-  const js = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
-  }).outputText;
-  return `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`;
-}
-
-const settingsUrl = await moduleUrl('../src/components/sprint/settings.ts');
-const { DEFAULT_SETTINGS } = await import(settingsUrl);
-const inputSource = await readFile(new URL('../src/components/sprint/input.ts', import.meta.url), 'utf8');
-const inputJs = ts.transpileModule(inputSource, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
-}).outputText.replace("'./settings'", JSON.stringify(settingsUrl));
-const { SprintInput } = await import(`data:text/javascript;base64,${Buffer.from(inputJs).toString('base64')}`);
+const { DEFAULT_SETTINGS } = await import(await tsUrl(new URL('../src/components/sprint/settings.ts', import.meta.url)));
+const { SprintInput } = await import(await tsUrl(new URL('../src/components/sprint/input.ts', import.meta.url)));
 
 function start(mode = 'classic') {
   const game = new SprintGame(settings, mode);
@@ -141,10 +123,10 @@ test('refocus repeat recovers movement but never repeats one-shot actions', () =
   assert.equal(game.active.x, x);
 });
 
-test('Classic and Blitz gravity scale per level up to the speed cap', () => {
+test('Classic gravity scales per level up to the speed cap', () => {
   assert.equal(LEVEL_GRAVITY_GROWTH, 1.5);
   assert.equal(MAX_GRAVITY_MULTIPLIER, 60);
-  for (const mode of ['classic', 'blitz']) {
+  for (const mode of ['classic']) {
     for (const level of [1, 2, 5, 10, 100]) {
       const game = start(mode);
       game.lines = (level - 1) * 10;

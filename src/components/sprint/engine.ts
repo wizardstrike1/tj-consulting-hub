@@ -1,5 +1,6 @@
 // Falling-block 40-line sprint engine. Pure logic, no DOM: the modal feeds it
 // input events and a frame delta, then draws whatever state it exposes.
+import { blitzClearScore, blitzGravity, blitzLevel, BLITZ_MAX_GRAVITY } from './blitz';
 
 export type PieceType = 'I' | 'O' | 'T' | 'S' | 'Z' | 'J' | 'L';
 export type Cell = PieceType | null;
@@ -18,7 +19,7 @@ export const PREVIEWS = 5;
 export const COUNTDOWN_MS = 1500;
 
 const GRAVITY = 1.2; // cells per second
-// Classic and Blitz: gravity multiplies by this each level (every 10 lines), up to the cap.
+// Classic gravity multiplies by this each level (every 10 lines), up to the cap.
 export const LEVEL_GRAVITY_GROWTH = 1.5;
 export const MAX_GRAVITY_MULTIPLIER = 60; // 72 rows/s: the whole field in under a third of a second
 const LOCK_DELAY = 500;
@@ -130,6 +131,7 @@ export class SprintGame {
 
   private lastRotate = false;
   private lastKick = 0;
+  private lastTurn: 1 | 2 | 3 = 1;
   private held = { left: false, right: false, soft: false };
   private dir: -1 | 0 | 1 = 0;
   private dasTimer = 0;
@@ -145,7 +147,11 @@ export class SprintGame {
 
   get previews() { return this.queue.slice(0, PREVIEWS); }
   get finished() { return this.status === 'won' || this.status === 'lost' || this.status === 'timeup'; }
-  get level() { return Math.floor(this.lines / 10) + 1; }
+  get level() { return this.mode === 'blitz' ? blitzLevel(this.lines) : Math.floor(this.lines / 10) + 1; }
+  get gravity() {
+    return this.mode === 'blitz' ? blitzGravity(this.level) : GRAVITY * (this.mode === 'classic'
+      ? Math.min(MAX_GRAVITY_MULTIPLIER, Math.pow(LEVEL_GRAVITY_GROWTH, this.level - 1)) : 1);
+  }
 
   // Copies only: diagnostic UI cannot mutate held keys or simulation timers.
   debugState() {
@@ -185,6 +191,8 @@ export class SprintGame {
       if (!this.fits(piece)) { this.active = piece; this.end('lost'); return; }
     }
     this.active = piece;
+    this.lastRotate = false;
+    this.lastKick = 0;
     this.gravityAcc = 0;
     this.lockTimer = 0;
     this.lockResets = 0;
@@ -240,6 +248,7 @@ export class SprintGame {
         this.active = rotated;
         this.lastRotate = true;
         this.lastKick = index;
+        this.lastTurn = turn;
         this.afterShift();
         return;
       }
@@ -282,6 +291,7 @@ export class SprintGame {
     if (this.status !== 'playing' || !this.active) return;
     this.inputs++;
     const y = this.ghostY();
+    if (this.mode === 'blitz') this.score += 2 * (y - this.active.y);
     if (y !== this.active.y) this.lastRotate = false;
     this.active = { ...this.active, y };
     this.lock();
@@ -308,10 +318,15 @@ export class SprintGame {
     const lockedOut = cells.every(([, y]) => y < FIELD_TOP);
     const kept = this.board.filter((row) => row.some((cell) => !cell));
     const cleared = ROWS - kept.length;
+    const level = this.level; // score uses the level before the clear
     if (cleared) {
       this.board = [...Array.from({ length: cleared }, () => Array<Cell>(COLS).fill(null)), ...kept];
-      this.score += [0, 40, 100, 300, 1200][Math.min(cleared, 4)] * this.level;
+      if (this.mode !== 'blitz') this.score += [0, 40, 100, 300, 1200][Math.min(cleared, 4)] * level;
       this.lines += cleared;
+    }
+    if (this.mode === 'blitz') {
+      const allClear = cleared > 0 && this.board.every(row => row.every(cell => !cell));
+      this.score += blitzClearScore(cleared, spin, level, this.combo + 1, this.b2b >= 0, allClear);
     }
     this.record(cleared, spin);
     this.active = null;
@@ -331,7 +346,7 @@ export class SprintGame {
     });
     if (filled.filter(Boolean).length < 3) return null;
     const [a, b] = T_FRONT[piece.rot];
-    return (filled[a] && filled[b]) || this.lastKick === 4 ? 'full' : 'mini';
+    return (filled[a] && filled[b]) || (this.lastTurn !== 2 && this.lastKick === 4) ? 'full' : 'mini';
   }
 
   private record(cleared: number, spin: 'full' | 'mini' | null) {
@@ -394,22 +409,24 @@ export class SprintGame {
     }
 
     // Gravity and soft drop.
-    if (this.held.soft && !Number.isFinite(this.settings.sdf)) {
+    const gravity = this.gravity;
+    if ((this.held.soft && !Number.isFinite(this.settings.sdf)) ||
+      (this.mode === 'blitz' && gravity >= BLITZ_MAX_GRAVITY)) {
       const y = this.ghostY();
+      if (this.mode === 'blitz' && this.held.soft && gravity < BLITZ_MAX_GRAVITY) this.score += y - this.active.y;
       if (y > this.lowestY) { this.lowestY = y; this.lockResets = 0; }
       if (y !== this.active.y) this.lastRotate = false;
       this.active = { ...this.active, y };
       this.gravityAcc = 0;
     } else {
-      const progression = this.mode === 'classic' || this.mode === 'blitz'
-        ? Math.min(MAX_GRAVITY_MULTIPLIER, Math.pow(LEVEL_GRAVITY_GROWTH, this.level - 1))
-        : 1;
-      const rate = GRAVITY * progression * (this.held.soft ? this.settings.sdf : 1);
+      const requestedRate = gravity * (this.held.soft ? this.settings.sdf : 1);
+      const rate = this.mode === 'blitz' ? Math.min(BLITZ_MAX_GRAVITY, requestedRate) : requestedRate;
       this.gravityAcc += (dt / 1000) * rate;
       while (this.gravityAcc >= 1) {
         if (this.grounded()) { this.gravityAcc = 0; break; }
         this.gravityAcc -= 1;
         this.active = { ...this.active, y: this.active.y + 1 };
+        if (this.mode === 'blitz' && this.held.soft) this.score++;
         this.lastRotate = false;
         if (this.active.y > this.lowestY) { this.lowestY = this.active.y; this.lockResets = 0; }
       }

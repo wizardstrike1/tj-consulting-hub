@@ -1,6 +1,7 @@
 // Personal bests kept in this browser, with enough detail to post to the leaderboard.
 import type { GameMode } from './engine';
 import { loadBest, saveBest } from './settings';
+import { BLITZ_RULESET } from './blitz';
 
 export type BestRecord = {
   value: number;
@@ -13,7 +14,7 @@ export type BestRecord = {
   full: boolean; // false for older bests saved as a bare number
 };
 
-const key = (mode: GameMode) => `tj-consulting:tetr-record:${mode}`;
+const key = (mode: GameMode) => `tj-consulting:tetr-record:${mode}${mode === 'blitz' ? `:v${BLITZ_RULESET}` : ''}`;
 
 export function loadRecord(mode: GameMode): BestRecord | null {
   try {

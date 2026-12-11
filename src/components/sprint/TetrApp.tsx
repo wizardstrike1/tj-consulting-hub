@@ -5,6 +5,7 @@ import { useAuth } from '@/components/auth/AuthProvider';
 import { PIECES, SHAPES, type GameMode, type RunStats, type SprintGame, type Status } from './engine';
 import GameView from './GameView';
 import PatchNotes from './PatchNotes';
+import { BLITZ_RULESET } from './blitz';
 import { useAccountSettings } from './useAccountSettings';
 import {
   formatValue, isRanked, lowerIsBetter, MODES, modeInfo, RANKED_MODES,
@@ -53,7 +54,7 @@ async function postRun(run: Submission): Promise<SubmitResponse | 'login' | 'err
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(run)
+      body: JSON.stringify(run.mode === 'blitz' ? { ...run, ruleset: BLITZ_RULESET } : run)
     });
     if (response.status === 401) return 'login';
     if (!response.ok) return 'error';
@@ -498,6 +499,7 @@ function Leaderboard({ initial, signedIn, onBack }: { initial: RankedMode; signe
         })}
       </div>
 
+      {tab === 'blitz' && <p className="text-sm text-white/60">Updated Blitz rules: scoring, levels and gravity. Earlier records are archived separately.</p>}
       {data?.me && (
         <p className="tetr-note self-start text-3xl" style={{ color: info.color }}>
           you&apos;re #{data.me.rank} with {formatValue(tab, data.me.value)}
