@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { useAuth } from '@/components/auth/AuthProvider';
 import { PIECES, SHAPES, type GameMode, type RunStats, type SprintGame, type Status } from './engine';
 import GameView from './GameView';
+import PatchNotes from './PatchNotes';
+import { useAccountSettings } from './useAccountSettings';
 import {
   formatValue, isRanked, lowerIsBetter, MODES, modeInfo, RANKED_MODES,
   type LeaderboardResponse, type ModeInfo, type RankedMode, type Submission, type SubmitResponse
@@ -11,7 +13,7 @@ import {
 import { loadRecord, saveRecord, type BestRecord } from './records';
 import { PIECE_COLORS, type Fonts } from './render';
 import {
-  Action, ACTIONS, DEFAULT_SETTINGS, formatTime, keyLabel, loadSettings, saveSettings, SDF_INSTANT,
+  Action, ACTIONS, DEFAULT_SETTINGS, formatTime, keyLabel, SDF_INSTANT,
   type SprintSettings
 } from './settings';
 
@@ -62,11 +64,11 @@ async function postRun(run: Submission): Promise<SubmitResponse | 'login' | 'err
 const stageStyle = (accent: string): CSSProperties => ({ ['--accent' as string]: accent });
 
 export default function TetrApp({ fonts, fontClass }: { fonts: Fonts; fontClass: string }) {
-  const { identity } = useAuth();
+  const { identity, canDebugTetr } = useAuth();
   const [screen, setScreen] = useState<Screen>('menu');
   const [mode, setMode] = useState<GameMode>('sprint');
   const [runId, setRunId] = useState(0);
-  const [settings, setSettings] = useState<SprintSettings>(DEFAULT_SETTINGS);
+  const { settings, updateSettings, syncStatus, retrySync } = useAccountSettings();
   const [records, setRecords] = useState<Records>({});
   const [result, setResult] = useState<Result | null>(null);
   const [submit, setSubmit] = useState<SubmitState>({ state: 'idle' });
@@ -74,7 +76,6 @@ export default function TetrApp({ fonts, fontClass }: { fonts: Fonts; fontClass:
   const stableFonts = useMemo(() => fonts, [fonts.display, fonts.body, fonts.note]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    setSettings(loadSettings());
     setRecords(Object.fromEntries(MODES.map(({ id }) => [id, loadRecord(id)])));
   }, []);
 
@@ -131,17 +132,12 @@ export default function TetrApp({ fonts, fontClass }: { fonts: Fonts; fontClass:
       });
   }, [identity]);
 
-  const updateSettings = (next: SprintSettings) => {
-    setSettings(next);
-    saveSettings(next);
-  };
-
   return (
     <div className={`tetr-stage ${screen === 'menu' ? 'tetr-stage-menu' : ''} ${fontClass}`} style={stageStyle(accent)}>
       <div className="tetr-slash" aria-hidden="true" />
       <div className="tetr-slash tetr-slash-thin" aria-hidden="true" />
       {screen === 'menu' && <FallingPieces />}
-      <div className="relative z-10 flex min-h-screen w-full items-center justify-center px-6 pb-10 pt-20">
+      <div className="relative z-10 flex min-h-screen w-full flex-col items-center justify-center px-6 pb-10 pt-20">
         {screen === 'menu' && (
           <Menu
             records={records}
@@ -180,8 +176,13 @@ export default function TetrApp({ fonts, fontClass }: { fonts: Fonts; fontClass:
           />
         )}
         {screen === 'config' && (
-          <Config settings={settings} onChange={updateSettings} onBack={() => setScreen('menu')} />
+          <div className="w-full max-w-3xl">
+            <p role="status" className="mb-4 text-sm text-white/70">{syncStatus}{syncStatus.includes('failed') && <button type="button" className="ml-2 underline" onClick={retrySync}>Retry sync</button>}</p>
+            <Config settings={settings} onChange={updateSettings} onBack={() => setScreen('menu')} />
+          </div>
         )}
+        {screen === 'menu' && <PatchNotes />}
+        {screen === 'menu' && canDebugTetr && <a href="/tetr/debug/" className="mt-4 text-sm text-white/70 underline">Developer console</a>}
       </div>
     </div>
   );
@@ -258,6 +259,7 @@ function Menu({ records, onFocusAccent, onPick, onLeaderboard, onConfig }: {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest('a, details, input, textarea, select')) return;
       if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
         e.preventDefault();
         select((selected + (e.code === 'ArrowDown' ? 1 : items.length - 1)) % items.length);

@@ -1,0 +1,4 @@
+import { handleDebugAccess } from '@/lib/server/tetr-tools';
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const GET = handleDebugAccess;

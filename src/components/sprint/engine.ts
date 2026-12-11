@@ -147,6 +147,13 @@ export class SprintGame {
   get finished() { return this.status === 'won' || this.status === 'lost' || this.status === 'timeup'; }
   get level() { return Math.floor(this.lines / 10) + 1; }
 
+  // Copies only: diagnostic UI cannot mutate held keys or simulation timers.
+  debugState() {
+    return { status: this.status, held: { ...this.held }, direction: this.dir,
+      dasMs: Math.round(this.dasTimer), arrMs: Math.round(this.arrTimer),
+      active: this.active ? { ...this.active } : null, inputs: this.inputs };
+  }
+
   private fillQueue() {
     while (this.queue.length <= PREVIEWS + 1) this.queue.push(...shuffledBag());
   }

@@ -1,5 +1,5 @@
 export type IonIdentity = { id: string; username: string; name: string; expiresAt: number };
-type AuthSession = { identity: IonIdentity | null; notice: string | null };
+type AuthSession = { identity: IonIdentity | null; notice: string | null; canDebugTetr: boolean };
 
 // Deduplicate React Strict Mode mounts and simultaneous refreshes. The server
 // consumes a one-time notice cookie, so both subscribers need the same result.

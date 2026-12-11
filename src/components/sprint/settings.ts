@@ -61,6 +61,27 @@ function clamp(value: unknown, min: number, max: number, fallback: number) {
     ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
 }
 
+// Strict validation for account settings; reconstruct only known fields so no
+// caller-supplied identity or extra properties can reach account storage.
+export function validateSettings(value: unknown): SprintSettings | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const integer = (v: unknown, min: number, max: number) =>
+    typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+  if (!integer(raw.das, 0, 500) || !integer(raw.arr, 0, 100) || !integer(raw.sdf, 2, SDF_INSTANT) ||
+    typeof raw.ghost !== 'boolean' || typeof raw.grid !== 'boolean' ||
+    !raw.bindings || typeof raw.bindings !== 'object' || Array.isArray(raw.bindings)) return null;
+  const bindings = {} as Bindings;
+  for (const { id } of ACTIONS) {
+    const pair = (raw.bindings as Record<string, unknown>)[id];
+    if (!Array.isArray(pair) || pair.length !== 2 ||
+      !pair.every((code) => typeof code === 'string' && (code === '' || /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(code)))) return null;
+    bindings[id] = [pair[0], pair[1]];
+  }
+  return { das: raw.das as number, arr: raw.arr as number, sdf: raw.sdf as number,
+    ghost: raw.ghost, grid: raw.grid, bindings };
+}
+
 export function loadSettings(): SprintSettings {
   const d = DEFAULT_SETTINGS;
   try {

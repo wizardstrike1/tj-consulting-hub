@@ -109,6 +109,38 @@ test('duplicate keydowns fire once and releasing all keys clears movement', () =
   assert.equal(game.active.x, x - 1);
 });
 
+test('seven physical bindings can be tracked together and released independently', () => {
+  const game = start();
+  const input = new SprintInput(game);
+  const keys = ['ArrowLeft', 'ArrowDown', 'KeyX', 'KeyZ', 'KeyA', 'KeyC', 'ShiftLeft'];
+  for (const key of keys) input.keyDown(key, DEFAULT_SETTINGS.bindings);
+  assert.equal(input.debugState().length, 7);
+  assert.deepEqual(game.debugState().held, { left: true, right: false, soft: true });
+  for (const key of [...keys].reverse()) input.keyUp(key);
+  assert.equal(input.debugState().length, 0);
+  assert.deepEqual(game.debugState().held, { left: false, right: false, soft: false });
+});
+
+test('refocus repeat recovers movement but never repeats one-shot actions', () => {
+  const game = start();
+  const input = new SprintInput(game);
+  input.keyDown('ArrowLeft', DEFAULT_SETTINGS.bindings);
+  input.releaseAll();
+  input.keyDown('ArrowLeft', DEFAULT_SETTINGS.bindings, true);
+  assert.equal(game.debugState().held.left, true);
+  const rotation = game.active.rot;
+  assert.equal(input.keyDown('KeyX', DEFAULT_SETTINGS.bindings, true), null);
+  assert.equal(game.active.rot, rotation);
+  const x = game.active.x;
+  input.keyDown('ArrowLeft', DEFAULT_SETTINGS.bindings, true);
+  assert.equal(game.active.x, x);
+  const debug = game.debugState();
+  debug.held.left = false;
+  debug.active.x = 999;
+  assert.equal(game.debugState().held.left, true);
+  assert.equal(game.active.x, x);
+});
+
 test('Classic and Blitz gravity scale per level up to the speed cap', () => {
   assert.equal(LEVEL_GRAVITY_GROWTH, 1.5);
   assert.equal(MAX_GRAVITY_MULTIPLIER, 60);

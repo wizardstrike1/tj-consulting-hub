@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "next lint",
     "test": "jest",
-    "test:auth": "node --experimental-strip-types tests/ion-auth.test.mjs"
+    "test:auth": "node --experimental-strip-types tests/ion-auth.test.mjs",
+    "test:game": "node --test tests/sprint-engine.test.mjs tests/tetr-tools.test.mjs"
   },
   "dependencies": {
     "@alpinejs/collapse": "3.12.3",

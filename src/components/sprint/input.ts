@@ -14,8 +14,9 @@ export class SprintInput {
 
   constructor(private game: SprintGame) {}
 
-  keyDown(code: string, bindings: Bindings): Action | null {
+  keyDown(code: string, bindings: Bindings, repeat = false): Action | null {
     const action = actionFor(bindings, code);
+    if (repeat && action && !isHeld(action)) return null;
     if (!action || this.pressed.has(code)) return null;
     const alreadyHeld = [...this.pressed.values()].includes(action);
     this.pressed.set(code, action);
@@ -44,5 +45,9 @@ export class SprintInput {
   releaseAll() {
     this.pressed.clear();
     this.game.releaseAll();
+  }
+
+  debugState() {
+    return [...this.pressed.entries()].map(([code, action]) => ({ code, action }));
   }
 }

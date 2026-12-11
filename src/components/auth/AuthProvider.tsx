@@ -5,6 +5,7 @@ import { clearLegacyIdentity, endAuthSession, getAuthSession, type IonIdentity }
 
 type AuthContextValue = {
   identity: IonIdentity | null;
+  canDebugTetr: boolean;
   notice: string | null;
   dismissNotice: () => void;
   logout: () => Promise<void>;
@@ -19,6 +20,7 @@ export function useAuth() {
 
 export default function AuthProvider({ children }: { children: ReactNode }) {
   const [identity, setIdentity] = useState<IonIdentity | null>(null);
+  const [canDebugTetr, setCanDebugTetr] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const generation = useRef(0);
 
@@ -32,11 +34,12 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         const data = await getAuthSession();
         if (!active || version !== generation.current) return;
         setIdentity(data.identity);
+        setCanDebugTetr(data.canDebugTetr === true);
         if (data.notice) setNotice(data.notice);
         clearTimeout(timeout);
         if (data.identity) timeout = setTimeout(refresh, Math.max(0, data.identity.expiresAt - Date.now()));
       } catch {
-        if (active && version === generation.current) setIdentity(null);
+        if (active && version === generation.current) { setIdentity(null); setCanDebugTetr(false); }
       }
     }
     void refresh();
@@ -49,12 +52,13 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await endAuthSession();
       setIdentity(null);
+      setCanDebugTetr(false);
       setNotice(null);
     } catch { setNotice('Could not log out. Please try again.'); }
   }
 
   return (
-    <AuthContext.Provider value={{ identity, notice, dismissNotice: () => setNotice(null), logout }}>
+    <AuthContext.Provider value={{ identity, canDebugTetr, notice, dismissNotice: () => setNotice(null), logout }}>
       {children}
     </AuthContext.Provider>
   );

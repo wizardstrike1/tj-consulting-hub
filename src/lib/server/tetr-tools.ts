@@ -1,0 +1,86 @@
+import { canDebugTetr, readIdentity, sameOrigin } from './ion-auth';
+import { tetrCommand, tetrStorageConfigured } from './tetr-store';
+import { validateSettings } from '@/components/sprint/settings';
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store', Vary: 'Cookie',
+    'X-Content-Type-Options': 'nosniff' }
+});
+
+async function readBody(request: Request, limit: number) {
+  if (!request.headers.get('content-type')?.startsWith('application/json')) throw new Error('Invalid request');
+  // Bound the stream before parsing, including requests without Content-Length.
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error('Invalid request');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) { await reader.cancel(); throw new Error('Request too large'); }
+    chunks.push(value);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+}
+
+export function handleDebugAccess(request: Request) {
+  const identity = readIdentity(request);
+  return canDebugTetr(identity) ? json({ expiresAt: identity!.expiresAt }) : json({ error: 'forbidden' }, 403);
+}
+
+export async function handleSettings(request: Request) {
+  const identity = readIdentity(request);
+  if (!identity) return json({ error: 'login required' }, 401);
+  if (request.method !== 'GET' && request.method !== 'PUT') return json({ error: 'method' }, 405);
+  if (request.method === 'PUT' && !sameOrigin(request)) return json({ error: 'forbidden' }, 403);
+  if (!tetrStorageConfigured()) return json({ error: 'Account storage is not configured' }, 503);
+  // The owner always comes from the encrypted server session, never a supplied ID.
+  const key = `tetr:settings:v1:${identity.id}`;
+  if (request.method === 'GET') {
+    try {
+      const stored = await tetrCommand(['GET', key]);
+      const settings = typeof stored === 'string' ? validateSettings(JSON.parse(stored)) : null;
+      return json({ settings });
+    } catch { return json({ error: 'Account storage unavailable' }, 503); }
+  }
+  let settings;
+  try { settings = validateSettings(await readBody(request, 8192)); }
+  catch { return json({ error: 'Invalid settings' }, 400); }
+  if (!settings) return json({ error: 'Invalid settings' }, 400);
+  try {
+    await tetrCommand(['SET', key, JSON.stringify(settings)]);
+    return json({ settings });
+  } catch { return json({ error: 'Account storage unavailable' }, 503); }
+}
+
+export type PatchNote = { id: string; title: string; body: string; publishedAt: number };
+const NOTES_KEY = 'tetr:patch-notes:v1';
+
+export async function handlePatchNotes(request: Request) {
+  if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method' }, 405);
+  if (request.method === 'POST') {
+    if (!canDebugTetr(readIdentity(request)) || !sameOrigin(request)) return json({ error: 'forbidden' }, 403);
+    let body: unknown;
+    try { body = await readBody(request, 16_384); }
+    catch { return json({ error: 'Invalid patch note' }, 400); }
+    const note = body as Record<string, unknown> | null;
+    if (!note || typeof note.title !== 'string' || !note.title.trim() || note.title.length > 100 ||
+      typeof note.body !== 'string' || !note.body.trim() || note.body.length > 5000) {
+      return json({ error: 'Use a title of 1–100 and body of 1–5000 characters' }, 400);
+    }
+    if (!tetrStorageConfigured()) return json({ error: 'Patch note storage is not configured' }, 503);
+    const published: PatchNote = { id: crypto.randomUUID(), title: note.title.trim(), body: note.body.trim(), publishedAt: Date.now() };
+    try {
+      // A bounded Redis list preserves simultaneous publishes without overwrites.
+      await tetrCommand(['EVAL', "redis.call('LPUSH', KEYS[1], ARGV[1]); redis.call('LTRIM', KEYS[1], 0, 19); return 1", 1, NOTES_KEY, JSON.stringify(published)]);
+      return json({ note: published }, 201);
+    } catch { return json({ error: 'Patch note storage unavailable' }, 503); }
+  }
+  if (!tetrStorageConfigured()) return json({ notes: [] });
+  try {
+    const stored = await tetrCommand(['LRANGE', NOTES_KEY, 0, 19]);
+    const notes = Array.isArray(stored) ? stored.map((value) => JSON.parse(String(value))) : [];
+    return json({ notes });
+  } catch { return json({ error: 'Patch note storage unavailable' }, 503); }
+}

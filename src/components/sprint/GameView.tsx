@@ -56,8 +56,7 @@ export default function GameView({ mode, settings, fonts, onFinish, onQuit, onRe
       e.stopPropagation();
       // Auto-repeat is ignored, except to pick a movement key back up when it was
       // still held while the window lost focus (input dedupes keys it already tracks).
-      if (e.repeat && action !== 'left' && action !== 'right' && action !== 'soft') return;
-      if (input.keyDown(e.code, settings.bindings) === 'reset') {
+      if (input.keyDown(e.code, settings.bindings, e.repeat) === 'reset') {
         callbacks.current.onRetry();
       }
     };

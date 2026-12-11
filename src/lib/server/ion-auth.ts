@@ -5,10 +5,17 @@ const DEFAULT_ORIGIN = 'https://tjconsulting.org';
 const TRANSACTION_TTL = 600;
 const SESSION_TTL = 3600;
 // Pages a login may return to. Anything else returns home.
-const RETURN_PATHS = new Set(['/', '/about/', '/projects/', '/tetr/']);
+const RETURN_PATHS = new Set(['/', '/about/', '/projects/', '/tetr/', '/tetr/debug/']);
 type Payload = Record<string, unknown> & { expiresAt: number };
 type Config = { origin: string; clientId: string; clientSecret: string; secret: string; secure: boolean };
 export type Identity = { id: string; username: string; name: string; expiresAt: number };
+
+// Authorization uses the authenticated Ion account, never browser storage or
+// the text rendered in the navbar. A matching display name alone is insufficient.
+export function canDebugTetr(identity: Identity | null) {
+  return !!identity && identity.expiresAt > Date.now() &&
+    identity.username === '2028lsu' && identity.name === 'Leo Su';
+}
 
 function siteOrigin() {
   const url = new URL(process.env.AUTH_BASE_URL || DEFAULT_ORIGIN);
@@ -220,7 +227,7 @@ export function handleSession(request: Request) {
     notice = Object.hasOwn(notices, reason) ? notices[reason] : null;
     h.append('Set-Cookie', cookie('notice', '', 0, secure));
   }
-  return new Response(JSON.stringify({ identity, notice }), { headers: h });
+  return new Response(JSON.stringify({ identity, notice, canDebugTetr: canDebugTetr(identity) }), { headers: h });
 }
 
 export function handleLogout(request: Request) {
