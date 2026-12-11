@@ -51,7 +51,7 @@ export default function DebugConsole({ expiresAt }: { expiresAt: number }) {
 }
 
 function InputDebugger() {
-  const { settings, syncStatus } = useAccountSettings();
+  const { settings } = useAccountSettings();
   const surface = useRef<HTMLDivElement>(null);
   const game = useRef<SprintGame>();
   const input = useRef<SprintInput>();
@@ -123,10 +123,8 @@ function InputDebugger() {
 
   return (
     <section>
-      <h2 className="text-xl font-semibold">Keyboard rollover sandbox</h2>
-      <p className="my-3 max-w-3xl text-sm text-white/70">Start capture, then hold movement, soft drop, rotation and alternate bindings in different orders. Compare browser-held keys with the engine state. Press Esc or click outside to stop. This uses the same input controller and settings as the game, without saving scores.</p>
-      <p className="my-3 text-sm text-white/70">Keys missing from the browser-held list were not reported to this page. Hardware rollover, OS shortcuts and browser shortcuts cannot be distinguished here. Logs stay in memory in this tab; no keystrokes are uploaded or saved.</p>
-      <p className="text-xs text-white/50">{syncStatus}</p>
+      <h2 className="text-xl font-semibold">Key capture sandbox</h2>
+      <p className="my-3 text-sm text-white/70">Press Esc or click outside to stop.</p>
       <div className="my-4 flex flex-wrap gap-3">
         <button className={button} onClick={() => { setCapturing(true); surface.current?.focus(); }}>Start key capture</button>
         <button className={button} onClick={() => { release(); setCapturing(false); }}>Stop capture</button>
@@ -208,7 +206,6 @@ function PatchNoteEditor() {
   }
   return <section className="max-w-3xl">
     <h2 className="text-xl font-semibold">Patch notes</h2>
-    <p className="my-3 text-sm text-white/70">Draft a plain-text announcement, review the preview, then publish it to the Blocks menu. Only the latest 20 announcements are kept. Drafts stay in this tab until published.</p>
     <label className="my-4 block">Title<input value={title} maxLength={100} onChange={e => setTitle(e.target.value)} className="mt-2 block w-full rounded border border-white/30 bg-black p-3" /></label>
     <label className="my-4 block">Body<textarea value={body} maxLength={5000} onChange={e => setBody(e.target.value)} rows={8} className="mt-2 block w-full rounded border border-white/30 bg-black p-3" /></label>
     <article className="my-5 rounded border border-white/20 p-4"><h3 className="break-words font-bold">{title || 'Title preview'}</h3><p className="mt-3 whitespace-pre-wrap break-words">{body || 'Your patch note preview.'}</p></article>
