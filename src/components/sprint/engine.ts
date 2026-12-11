@@ -18,6 +18,9 @@ export const PREVIEWS = 5;
 export const COUNTDOWN_MS = 1500;
 
 const GRAVITY = 1.2; // cells per second
+// Classic and Blitz: gravity multiplies by this each level (every 10 lines), up to the cap.
+export const LEVEL_GRAVITY_GROWTH = 1.5;
+export const MAX_GRAVITY_MULTIPLIER = 60; // 72 rows/s: the whole field in under a third of a second
 const LOCK_DELAY = 500;
 const MAX_LOCK_RESETS = 15;
 
@@ -240,7 +243,7 @@ export class SprintGame {
     if (this.finished) return;
     this.held[action] = true;
     if (action === 'soft') return;
-    this.inputs++;
+    if (this.status === 'playing') this.inputs++;
     this.dir = action === 'left' ? -1 : 1;
     this.dasTimer = 0;
     this.arrTimer = 0;
@@ -352,6 +355,8 @@ export class SprintGame {
     if (this.finished) return;
     if (this.status === 'countdown') {
       this.countdown -= dt;
+      // A direction held through the countdown charges DAS, so the first piece can shoot straight to the wall.
+      if (this.dir) this.dasTimer = Math.min(this.dasTimer + dt, this.settings.das);
       if (this.countdown > 0) return;
       this.status = 'playing';
       this.next();
@@ -390,7 +395,7 @@ export class SprintGame {
       this.gravityAcc = 0;
     } else {
       const progression = this.mode === 'classic' || this.mode === 'blitz'
-        ? Math.min(20, Math.pow(1.4, this.level - 1))
+        ? Math.min(MAX_GRAVITY_MULTIPLIER, Math.pow(LEVEL_GRAVITY_GROWTH, this.level - 1))
         : 1;
       const rate = GRAVITY * progression * (this.held.soft ? this.settings.sdf : 1);
       this.gravityAcc += (dt / 1000) * rate;

@@ -7,7 +7,7 @@ const engineSource = await readFile(new URL('../src/components/sprint/engine.ts'
 const engineJs = ts.transpileModule(engineSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
 }).outputText;
-const { BLITZ_DURATION_MS, COUNTDOWN_MS, SprintGame } = await import(
+const { BLITZ_DURATION_MS, COUNTDOWN_MS, LEVEL_GRAVITY_GROWTH, MAX_GRAVITY_MULTIPLIER, SprintGame } = await import(
   `data:text/javascript;base64,${Buffer.from(engineJs).toString('base64')}`
 );
 
@@ -109,16 +109,29 @@ test('duplicate keydowns fire once and releasing all keys clears movement', () =
   assert.equal(game.active.x, x - 1);
 });
 
-test('Classic and Blitz gravity scale at 40% per level and retain the speed cap', () => {
+test('Classic and Blitz gravity scale per level up to the speed cap', () => {
+  assert.equal(LEVEL_GRAVITY_GROWTH, 1.5);
+  assert.equal(MAX_GRAVITY_MULTIPLIER, 60);
   for (const mode of ['classic', 'blitz']) {
     for (const level of [1, 2, 5, 10, 100]) {
       const game = start(mode);
       game.lines = (level - 1) * 10;
       // A short interval measures gravity without reaching the floor.
-      game.update(500);
-      assert.equal(game.active.y - 20, Math.floor(0.6 * Math.min(20, 1.4 ** (level - 1))));
+      game.update(250);
+      const rate = 1.2 * Math.min(MAX_GRAVITY_MULTIPLIER, LEVEL_GRAVITY_GROWTH ** (level - 1));
+      assert.equal(game.active.y - 20, Math.floor((250 / 1000) * rate));
     }
   }
+});
+
+test('a direction held through the countdown charges DAS for the first piece', () => {
+  const game = new SprintGame({ das: 167, arr: 0, sdf: 6 }, 'sprint');
+  game.press('left');
+  game.update(COUNTDOWN_MS);
+  game.update(0);
+  assert.equal(game.status, 'playing');
+  assert.equal(Math.min(...game.cells(game.active).map(([x]) => x)), 0);
+  assert.equal(game.inputs, 0);
 });
 
 test('Sprint and Zen keep their fixed gravity at higher levels', () => {
