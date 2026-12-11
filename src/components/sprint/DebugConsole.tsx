@@ -6,6 +6,7 @@ import { COUNTDOWN_MS, SprintGame } from './engine';
 import { SprintInput } from './input';
 import { actionFor, keyLabel, SDF_INSTANT } from './settings';
 import { useAccountSettings } from './useAccountSettings';
+import type { PatchNote } from '@/lib/server/tetr-tools';
 
 const button = 'rounded border border-white/40 px-3 py-2 text-sm hover:bg-white/10 disabled:opacity-40';
 type Row = { at: string; event: string; code: string; action: string; result: string; flags: string };
@@ -37,10 +38,10 @@ export default function DebugConsole({ expiresAt }: { expiresAt: number }) {
     <main className="mx-auto min-h-screen max-w-6xl px-6 pb-10 pt-28">
       <a href="/tetr/" className="underline">← Blocks</a>
       <h1 className="mt-5 text-3xl font-bold">Developer console</h1>
-      {!authorized ? <p className="mt-6" role="status">Checking access. If access expired, log in again as Leo Su.</p> : <>
+      {!authorized ? <p className="mt-6" role="status">Checking access. If access expired, log in again with an authorized Ion account.</p> : <>
         <nav className="my-6 flex gap-3" aria-label="Console tools">
           <button className={button} aria-pressed={tab === 'input'} onClick={() => setTab('input')}>Input debugger</button>
-          <button className={button} aria-pressed={tab === 'notes'} onClick={() => setTab('notes')}>Publish patch notes</button>
+          <button className={button} aria-pressed={tab === 'notes'} onClick={() => setTab('notes')}>Manage patch notes</button>
         </nav>
         {tab === 'input' ? <InputDebugger /> : <PatchNoteEditor />}
       </>}
@@ -157,6 +158,40 @@ function PatchNoteEditor() {
   const [body, setBody] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [notes, setNotes] = useState<PatchNote[]>([]);
+  const [notesStatus, setNotesStatus] = useState('Loading published notes…');
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  async function refreshNotes(signal?: AbortSignal) {
+    try {
+      const response = await fetch('/api/tetr/patch-notes/', { credentials: 'same-origin', cache: 'no-store', signal });
+      if (!response.ok) throw new Error('Could not load published notes.');
+      const data = await response.json();
+      if (signal?.aborted) return;
+      setNotes(Array.isArray(data.notes) ? data.notes : []);
+      setNotesStatus('');
+    } catch {
+      if (!signal?.aborted) setNotesStatus('Could not load published notes.');
+    }
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshNotes(controller.signal);
+    return () => controller.abort();
+  }, []);
+  async function deleteNote(id: string) {
+    setBusy(true);
+    setStatus('Deleting…');
+    try {
+      const response = await fetch('/api/tetr/patch-notes/', { method: 'DELETE', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Delete failed');
+      setNotes(current => current.filter(note => note.id !== id));
+      setConfirmDelete(null);
+      setStatus('Patch note deleted from Blocks.');
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Delete failed'); }
+    finally { setBusy(false); }
+  }
   async function publish() {
     setBusy(true);
     setStatus('Publishing…');
@@ -167,6 +202,7 @@ function PatchNoteEditor() {
       if (!response.ok) throw new Error(data.error || 'Publish failed');
       setStatus('Published to the Blocks menu.');
       setTitle(''); setBody('');
+      await refreshNotes();
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Publish failed'); }
     finally { setBusy(false); }
   }
@@ -178,5 +214,26 @@ function PatchNoteEditor() {
     <article className="my-5 rounded border border-white/20 p-4"><h3 className="break-words font-bold">{title || 'Title preview'}</h3><p className="mt-3 whitespace-pre-wrap break-words">{body || 'Your patch note preview.'}</p></article>
     <button className={button} disabled={busy || !title.trim() || !body.trim()} onClick={publish}>Publish to Blocks</button>
     <p role="status" className="mt-3 text-sm">{status}</p>
+    <div className="mt-10 border-t border-white/20 pt-6">
+      <div className="flex items-center justify-between gap-4">
+        <h3 className="text-lg font-semibold">Published patch notes</h3>
+        <button className={button} disabled={busy} onClick={() => void refreshNotes()}>Refresh list</button>
+      </div>
+      {notesStatus && <p role="status" className="mt-3 text-sm">{notesStatus}</p>}
+      {!notesStatus && notes.length === 0 && <p className="mt-3 text-sm text-white/60">No published notes.</p>}
+      {notes.map(note => <article key={note.id} className="mt-4 rounded border border-white/20 p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h4 className="break-words font-bold">{note.title}</h4>
+          <span className="ml-auto text-right text-xs text-white/60">{note.publisher ? `By ${note.publisher}` : 'Publisher not recorded'}</span>
+        </div>
+        <p className="mt-1 text-xs text-white/50">{new Date(note.publishedAt).toISOString().slice(0, 10)}</p>
+        <p className="my-3 whitespace-pre-wrap break-words text-sm">{note.body}</p>
+        {confirmDelete === note.id ? <div className="flex flex-wrap items-center gap-3">
+          <span className="text-sm">Permanently delete this patch note?</span>
+          <button className={`${button} border-red-400 text-red-300`} disabled={busy} onClick={() => void deleteNote(note.id)}>Confirm delete</button>
+          <button className={button} disabled={busy} onClick={() => setConfirmDelete(null)}>Cancel</button>
+        </div> : <button className={`${button} text-red-300`} disabled={busy} aria-label={`Delete patch note: ${note.title}`} onClick={() => setConfirmDelete(note.id)}>Delete</button>}
+      </article>)}
+    </div>
   </section>;
 }

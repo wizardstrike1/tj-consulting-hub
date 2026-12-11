@@ -26,7 +26,13 @@ function setup() {
     let result = null;
     if (command[0] === 'SET') { values.set(command[1], command[2]); result = 'OK'; }
     if (command[0] === 'GET') result = values.get(command[1]) ?? null;
-    if (command[0] === 'EVAL') { notes.unshift(command[4]); notes = notes.slice(0, 20); result = 1; }
+    if (command[0] === 'EVAL') {
+      if (command[1].includes('LREM')) {
+        const index = notes.findIndex(value => JSON.parse(value).id === command[4]);
+        result = index === -1 ? 0 : 1;
+        if (index !== -1) notes.splice(index, 1);
+      } else { notes.unshift(command[4]); notes = notes.slice(0, 20); result = 1; }
+    }
     if (command[0] === 'LRANGE') result = notes;
     return Response.json({ result });
   };
@@ -69,6 +75,21 @@ test('settings persist per authenticated ID, ignoring caller-supplied account ID
   assert.equal(own.headers.get('Vary'), 'Cookie');
 });
 
+test('Alexander Lee can use the console and publishes under his verified identity', async () => {
+  setup();
+  const alex = { id: 'alex-id', username: '2028alee1', name: 'Alexander Lee', expiresAt: Date.now() + 60_000 };
+  assert.equal(tools.handleDebugAccess(request('/api/tetr/debug/', alex)).status, 200);
+  assert.equal((await auth.handleSession(request('/api/auth/me/', alex)).json()).canDebugTetr, true);
+  for (const forged of [{ ...alex, username: 'other' }, { ...alex, name: 'Leo Su' },
+    { ...alex, username: '2028lsu' }, { ...alex, expiresAt: Date.now() - 1 }]) {
+    assert.equal(tools.handleDebugAccess(request('/api/tetr/debug/', forged)).status, 403);
+  }
+  const response = await tools.handlePatchNotes(request('/api/tetr/patch-notes/', alex, 'POST',
+    { title: 'Alex release', body: 'Update', publisher: 'Leo Su' }));
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).note.publisher, 'Alexander Lee');
+});
+
 test('settings reject signed-out, expired, cross-origin and malformed writes before storage', async () => {
   setup();
   assert.equal((await tools.handleSettings(request('/api/tetr/settings/', null))).status, 401);
@@ -102,6 +123,41 @@ test('patch-note publishing is admin-only and same-origin, with plain text and b
   assert.equal(published[0].body, payload.body);
   assert.equal(published[0].publisher, 'Leo Su');
   assert.equal(published[0].username, undefined);
+});
+
+test('both authorized accounts can delete by ID without removing neighboring notes', async () => {
+  setup();
+  const alex = { id: 'alex-id', username: '2028alee1', name: 'Alexander Lee', expiresAt: Date.now() + 60_000 };
+  const ids = [];
+  for (let i = 0; i < 3; i++) {
+    const response = await tools.handlePatchNotes(request('/api/tetr/patch-notes/', admin(), 'POST', { title: String(i), body: 'x' }));
+    ids.push((await response.json()).note.id);
+  }
+  const removed = await tools.handlePatchNotes(request('/api/tetr/patch-notes/', alex, 'DELETE', { id: ids[1] }));
+  assert.equal(removed.status, 200);
+  assert.equal((await removed.json()).deleted, true);
+  let published = (await (await tools.handlePatchNotes(request('/api/tetr/patch-notes/', null))).json()).notes;
+  assert.deepEqual(published.map(note => note.id), [ids[2], ids[0]]);
+  assert.equal((await tools.handlePatchNotes(request('/api/tetr/patch-notes/', admin(), 'DELETE', { id: ids[0] }))).status, 200);
+  assert.equal((await tools.handlePatchNotes(request('/api/tetr/patch-notes/', alex, 'DELETE', { id: ids[0] }))).status, 404);
+  published = (await (await tools.handlePatchNotes(request('/api/tetr/patch-notes/', null))).json()).notes;
+  assert.deepEqual(published.map(note => note.id), [ids[2]]);
+});
+
+test('deleting notes rejects spoofed, expired, cross-origin and malformed requests before storage', async () => {
+  setup();
+  const body = { id: '12345678-1234-1234-1234-123456789abc' };
+  for (const identity of [null, user(), { ...user(), name: 'Leo Su' }, { ...admin(), expiresAt: 1 }]) {
+    assert.equal((await tools.handlePatchNotes(request('/api/tetr/patch-notes/', identity, 'DELETE', body))).status, 403);
+  }
+  assert.equal((await tools.handlePatchNotes(request('/api/tetr/patch-notes/', admin(), 'DELETE', body, { Origin: 'https://evil.invalid' }))).status, 403);
+  for (const invalid of [null, {}, { id: 'x' }, { id: 3 }, { id: 'x'.repeat(600) }]) {
+    assert.equal((await tools.handlePatchNotes(request('/api/tetr/patch-notes/', admin(), 'DELETE', invalid))).status, 400);
+  }
+  assert.equal(commands.length, 0);
+  delete process.env.KV_REST_API_TOKEN;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  assert.equal((await tools.handlePatchNotes(request('/api/tetr/patch-notes/', admin(), 'DELETE', body))).status, 503);
 });
 
 test('account writes fail closed on missing storage and storage errors', async () => {

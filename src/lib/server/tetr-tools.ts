@@ -58,7 +58,24 @@ export type PatchNote = { id: string; title: string; body: string; publishedAt: 
 const NOTES_KEY = 'tetr:patch-notes:v1';
 
 export async function handlePatchNotes(request: Request) {
-  if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method' }, 405);
+  if (!['GET', 'POST', 'DELETE'].includes(request.method)) return json({ error: 'method' }, 405);
+  if (request.method === 'DELETE') {
+    if (!canDebugTetr(readIdentity(request)) || !sameOrigin(request)) return json({ error: 'forbidden' }, 403);
+    let body: unknown;
+    try { body = await readBody(request, 512); }
+    catch { return json({ error: 'Invalid patch note ID' }, 400); }
+    const id = (body as Record<string, unknown> | null)?.id;
+    if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return json({ error: 'Invalid patch note ID' }, 400);
+    }
+    if (!tetrStorageConfigured()) return json({ error: 'Patch note storage is not configured' }, 503);
+    try {
+      // Find and remove by immutable ID atomically; concurrent publishes cannot
+      // shift a list index and cause deletion of the wrong announcement.
+      const removed = await tetrCommand(['EVAL', "for _, value in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do local ok, note = pcall(cjson.decode, value); if ok and type(note) == 'table' and note.id == ARGV[1] then return redis.call('LREM', KEYS[1], 1, value) end end; return 0", 1, NOTES_KEY, id]);
+      return Number(removed) > 0 ? json({ deleted: true }) : json({ error: 'Patch note not found' }, 404);
+    } catch { return json({ error: 'Patch note storage unavailable' }, 503); }
+  }
   if (request.method === 'POST') {
     const identity = readIdentity(request);
     if (!canDebugTetr(identity) || !sameOrigin(request)) return json({ error: 'forbidden' }, 403);

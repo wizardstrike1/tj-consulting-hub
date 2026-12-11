@@ -13,8 +13,9 @@ export type Identity = { id: string; username: string; name: string; expiresAt: 
 // Authorization uses the authenticated Ion account, never browser storage or
 // the text rendered in the navbar. A matching display name alone is insufficient.
 export function canDebugTetr(identity: Identity | null) {
-  return !!identity && identity.expiresAt > Date.now() &&
-    identity.username === '2028lsu' && identity.name === 'Leo Su';
+  if (!identity || identity.expiresAt <= Date.now()) return false;
+  return (identity.username === '2028lsu' && identity.name === 'Leo Su') ||
+    (identity.username === '2028alee1' && identity.name === 'Alexander Lee');
 }
 
 function siteOrigin() {
